@@ -1,0 +1,62 @@
+name: Unzip and Build
+# يفك أي ملف .zip في جذر الريبو أول ما يترفع، ينقل محتواه للجذر، يمسح الـ zip، ثم يبني APK.
+on:
+  push:
+    paths: ['*.zip']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.x.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: x
+        name: Unzip into repo root
+        run: |
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then echo "changed=false" >> "$GITHUB_OUTPUT"; echo "no zip found"; exit 0; fi
+          for z in "${zips[@]}"; do
+            tmp=$(mktemp -d)
+            unzip -q "$z" -d "$tmp"
+            # لو كل المحتوى جوه مجلد واحد (زي shmsw/) نفرده
+            entries=("$tmp"/* "$tmp"/.[!.]*)
+            if [ ${#entries[@]} -eq 1 ] && [ -d "${entries[0]}" ]; then src="${entries[0]}"; else src="$tmp"; fi
+            # مجلد .github/workflows مش بنكتبه: التوكن الافتراضي ممنوع يعدّل ملفات الـ workflows
+            rm -rf "$src/.github/workflows"
+            cp -a "$src"/. .
+            git rm -q --cached "$z" 2>/dev/null || true
+            rm -f "$z"
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git commit -q -m "Unzip project"
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: unzip
+    if: needs.unzip.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.10.2' }
+      - name: Build debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shmsw-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
