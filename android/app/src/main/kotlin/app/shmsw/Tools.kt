@@ -78,9 +78,11 @@ object Tools {
             val f = LiveHub.cameraFrame.takeIf { LiveHub.cameraOn } ?: err("جلسة الكاميرا غير مفعّلة. اطلب من المستخدم تشغيلها.")
             ToolResult("لقطة الكاميرا مرفقة", listOf(f))
         }),
-        ToolDef("look_screen", "{}", "لقطة من الشاشة إذا كان المستخدم يشارك شاشته", Risk.SAFE, describe = { "لقطة من الشاشة" }, run = { _, _ ->
-            val f = LiveHub.screenFrame.takeIf { LiveHub.screenOn } ?: err("مشاركة الشاشة غير مفعّلة. اطلب من المستخدم تشغيلها.")
-            ToolResult("لقطة الشاشة مرفقة", listOf(f))
+        ToolDef("look_screen", "{}", "لقطة من الشاشة إذا كان المستخدم يشارك شاشته (تُلتقط دون شعار shmsw)", Risk.SAFE, describe = { "لقطة من الشاشة" }, run = { _, _ ->
+            if (!LiveHub.screenOn) err("مشاركة الشاشة غير مفعّلة. اطلب من المستخدم تشغيلها.")
+            val f = kotlinx.coroutines.runBlocking { LiveHub.freshScreenFrame() } ?: err("لا توجد لقطة بعد، أعد المحاولة بعد ثانية.")
+            val own = if (Assistant.appVisible) "تنبيه: المستخدم داخل shmsw الآن فاللقطة تُظهر shmsw نفسه. افتح التطبيق المطلوب بأداة open_app ثم wait ثم look_screen، أو اطلب منه الانتقال إليه." else ""
+            ToolResult("لقطة الشاشة مرفقة. $own".trim(), listOf(f))
         }),
 
         // ---------- need the user's tap ----------
@@ -227,17 +229,38 @@ object Tools {
     )
 
     val byName: Map<String, ToolDef> = (all + IntegrationTools.defs + ScreenTools.defs).associateBy { it.name }
-    private val fence = Regex("```tool\\s*(\\{.*?\\})\\s*```", RegexOption.DOT_MATCHES_ALL)
+    /** Accepts ```tool, ```json, ```tool_call or an unlabelled fence that holds a JSON object. */
+    private val fence = Regex("```[ \\t]*(?:tool_call|tool|json|JSON)?[ \\t]*\\r?\\n?\\s*(\\{.*?\\})\\s*```", RegexOption.DOT_MATCHES_ALL)
     const val MAX_CALLS_PER_REPLY = 3
 
     /** Text to show + valid, allow-listed calls. Unknown tools or bad arguments are dropped. */
+    private fun toCall(raw: String): Call? = runCatching {
+        val o = JSONObject(raw)
+        val name = o.optString("tool").ifEmpty { o.optString("name") }
+        if (name.isEmpty()) return null
+        val a = o.optJSONObject("args") ?: o.optJSONObject("arguments") ?: o.optJSONObject("parameters") ?: JSONObject()
+        Call(name, a)
+    }.getOrNull()
+
+    /** Calls the model wrote that could not run, with the reason, so it can fix them (sent back as a hidden message). */
+    fun problems(reply: String): List<String> = fence.findAll(reply).mapNotNull { m ->
+        val raw = m.groupValues[1]
+        val c = toCall(raw)
+        when {
+            c == null -> if (raw.contains("\"tool\"") || raw.contains("\"name\"")) "كتلة أداة غير صالحة (JSON خاطئ أو ناقص). اكتب سطر JSON واحداً: {\"tool\":\"اسم\",\"args\":{...}}" else null
+            !byName.containsKey(c.name) -> "الأداة «${c.name}» غير موجودة. استعمل اسماً من القائمة فقط."
+            else -> byName[c.name]?.check?.invoke(c.args)?.let { "معاملات «${c.name}» غير صحيحة: $it" }
+        }
+    }.toList()
+
     fun parse(reply: String): Pair<String, List<Call>> {
-        val calls = fence.findAll(reply).mapNotNull { m ->
-            runCatching { JSONObject(m.groupValues[1]).let { Call(it.getString("tool"), it.optJSONObject("args") ?: JSONObject()) } }.getOrNull()
-                ?.takeIf { c -> byName[c.name]?.check?.invoke(c.args) == null && byName.containsKey(c.name) }
-        }.take(MAX_CALLS_PER_REPLY).toList()
-        return reply.replace(fence, "").trim() to calls
+        val calls = fence.findAll(reply).mapNotNull { m -> toCall(m.groupValues[1]) }
+            .filter { c -> byName.containsKey(c.name) && byName[c.name]?.check?.invoke(c.args) == null }
+            .take(MAX_CALLS_PER_REPLY).toList()
+        val clean = fence.replace(reply) { m -> if (toCall(m.groupValues[1])?.let { byName.containsKey(it.name) } == true || problemsOf(m.groupValues[1])) "" else m.value }
+        return clean.trim() to calls
     }
+    private fun problemsOf(raw: String) = raw.contains("\"tool\"")
 
     fun describe(c: Call) = byName[c.name]?.describe?.invoke(c.args) ?: c.name
 

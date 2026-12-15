@@ -203,6 +203,7 @@ class MainActivity : ComponentActivity() {
             when (screen) {
                 Screen.CHAT -> Chat(starters)
                 Screen.LIVE -> LiveScreen(starters)
+                Screen.HISTORY -> HistoryScreen(vm)
                 Screen.MEMORY -> MemoryScreen(vm)
                 Screen.LOG -> LogScreen(vm)
                 Screen.SETTINGS -> SettingsScreen(vm)
@@ -272,7 +273,8 @@ class MainActivity : ComponentActivity() {
                         Box {
                             TextButton({ menu = true }) { Text("⋮", fontSize = 22.sp) }
                             DropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem({ Text("محادثة جديدة") }, { menu = false; vm.newChat() })
+                                                DropdownMenuItem({ Text("محادثة جديدة") }, { menu = false; vm.newChat() })
+                                DropdownMenuItem({ Text("سجل المحادثات") }, { menu = false; vm.go(Screen.HISTORY) })
                                 DropdownMenuItem({ Text("الإعدادات") }, { menu = false; vm.go(Screen.SETTINGS) })
                                 DropdownMenuItem({ Text("خروج") }, { menu = false; vm.signOut() })
                             }

@@ -71,7 +71,7 @@ object Assistant {
         val app = ctx.applicationContext
         Orb.mode = OrbMode.THINKING
         scope.launch {
-            val withShot = LiveHub.screenFrame
+            val withShot = LiveHub.freshScreenFrame()
             val answer = try {
                 LocalStore(app).audit("sent_to_cloud", "سؤال سريع: ${text.take(80)} | أُرسل: النص" + if (withShot != null) " + لقطة الشاشة" else "")
                 Api(app).chat(null, QUICK_SYSTEM, listOf(Msg("user", text, listOfNotNull(withShot)))).text
@@ -111,6 +111,10 @@ object Orb {
     fun idleSoon(ctx: Context, ms: Long = 7000L) { if (pins == 0 && !Prefs.orbAlways) show(ctx, false, ms) }
     fun closeBar() { main.post { ctrl?.closeBar() } }
     fun showReplyText(t: String) { main.post { ctrl?.reply(t) } }
+    /** Hide/show the logo and bar for a moment (screen capture). Returns true if something was visible. Main thread. */
+    fun setHidden(h: Boolean): Boolean = ctrl?.setHidden(h) ?: false
+    /** The answer to something asked while another app is in front: show it in the small bubble over that app. */
+    fun notifyReply(ctx: Context, text: String) { if (Assistant.canOverlay(ctx)) { show(ctx, false, 0L); main.post { ctrl?.reply(text) } } }
 }
 
 /** Draws the logo tile and the three bars. All motion comes from one running animator. */
@@ -252,11 +256,11 @@ class OrbController(private val ctx: Context) {
         val surface = if (dark) Color.parseColor("#0A1538") else Color.parseColor("#FBFAF7")
         val chip = if (dark) Color.parseColor("#122150") else Color.parseColor("#ECE8E0")
         val col = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = GradientDrawable().apply { setColor(surface); cornerRadius = dp(26).toFloat(); setStroke(dp(1), if (dark) Color.parseColor("#1B2A5E") else Color.parseColor("#E2DED5")) }
+            orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(6), dp(6), dp(6))
+            background = GradientDrawable().apply { setColor(surface); cornerRadius = dp(24).toFloat(); setStroke(dp(1), if (dark) Color.parseColor("#1B2A5E") else Color.parseColor("#E2DED5")) }
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        val reply = TextView(ctx).apply { setTextColor(fg); textSize = 15f; setPadding(dp(8), dp(4), dp(8), dp(8)); visibility = View.GONE; setLineSpacing(0f, 1.25f) }
+        val reply = TextView(ctx).apply { setTextColor(fg); textSize = 14f; maxLines = 5; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(8), dp(2), dp(8), dp(6)); visibility = View.GONE; setLineSpacing(0f, 1.2f); setOnClickListener { maxLines = if (maxLines == 5) 40 else 5 } }
         val sv = ScrollView(ctx).apply { addView(reply); visibility = View.GONE }
         col.addView(sv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { height = 0; weight = 0f })
         val open = TextView(ctx).apply {
@@ -265,29 +269,29 @@ class OrbController(private val ctx: Context) {
         col.addView(open)
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val et = EditText(ctx).apply {
-            hint = "اسأل أو اكتب أمراً…"; setTextColor(fg); setHintTextColor(Color.GRAY); textSize = 15f; maxLines = 3
+            hint = "اسأل أو اكتب أمراً…"; setTextColor(fg); setHintTextColor(Color.GRAY); textSize = 14f; maxLines = 2; setSingleLine(false); minHeight = 0; setPadding(dp(4), 0, dp(4), 0)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_SEND; background = null
         }
         fun round(label: String, bg: Int, tint: Int, desc: String, click: () -> Unit) = TextView(ctx).apply {
-            text = label; setTextColor(tint); textSize = 18f; gravity = Gravity.CENTER; contentDescription = desc
+            text = label; setTextColor(tint); textSize = 16f; gravity = Gravity.CENTER; contentDescription = desc
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(bg) }; setOnClickListener { click() }
         }
         val send = round("↑", Color.parseColor("#F37A29"), Color.parseColor("#0D1C45"), "إرسال") {
             val t = et.text.toString().trim()
             if (t.isNotEmpty()) {
                 et.setText(""); reply.text = "…"; reply.visibility = View.VISIBLE; sv.visibility = View.VISIBLE
-                sv.layoutParams = (sv.layoutParams as LinearLayout.LayoutParams).apply { height = dp(150) }
+                sv.layoutParams = (sv.layoutParams as LinearLayout.LayoutParams).apply { height = LinearLayout.LayoutParams.WRAP_CONTENT }
                 Assistant.quickAsk(ctx, t) { ans -> reply.text = ans; open.visibility = View.VISIBLE; open.setOnClickListener { Assistant.openInApp(ctx, t, false); closeBar() } }
             }
         }
         et.setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_SEND) { send.performClick(); true } else false }
         val mic = round("🎤", chip, fg, "إملاء بالصوت") { Orb.mode = OrbMode.LISTENING; ListenService.dictate(ctx) { txt -> main.post { et.setText(txt); et.setSelection(et.text.length) } } }
         val close = round("✕", chip, fg, "إغلاق الشريط") { closeBar() }
-        row.addView(close, LinearLayout.LayoutParams(dp(40), dp(40)))
-        row.addView(mic, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(6) })
+        row.addView(close, LinearLayout.LayoutParams(dp(34), dp(34)))
+        row.addView(mic, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(4) })
         row.addView(et, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6); marginEnd = dp(6) })
-        row.addView(send, LinearLayout.LayoutParams(dp(44), dp(44)))
+        row.addView(send, LinearLayout.LayoutParams(dp(38), dp(38)))
         col.addView(row)
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
         val p = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, type,
@@ -297,6 +301,18 @@ class OrbController(private val ctx: Context) {
         runCatching { wm.addView(col, p); bar = col; replyView = reply; input = et; et.requestFocus() }
     }
 
-    fun reply(t: String) { replyView?.text = t }
+    fun setHidden(h: Boolean): Boolean {
+        val any = root != null || bar != null
+        val v = if (h) View.INVISIBLE else View.VISIBLE
+        root?.visibility = v; bar?.visibility = v
+        return any
+    }
+
+    fun reply(t: String) {
+        if (bar == null) openBar()
+        replyView?.text = t
+        replyView?.visibility = View.VISIBLE
+        (replyView?.parent as? ScrollView)?.let { sv -> sv.visibility = View.VISIBLE; sv.layoutParams = (sv.layoutParams as LinearLayout.LayoutParams).apply { height = LinearLayout.LayoutParams.WRAP_CONTENT } }
+    }
     fun closeBar() { bar?.let { runCatching { wm.removeView(it) } }; bar = null; replyView = null; input = null }
 }

@@ -44,6 +44,36 @@ fun Page(vm: ChatViewModel, title: String, back: Screen = Screen.CHAT, content: 
 @Composable private fun Hint(t: String) = Text(t, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
+fun HistoryScreen(vm: ChatViewModel) = Page(vm, "سجل المحادثات") {
+    val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    var confirmAll by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { Hint("محادثاتك محفوظة على هاتفك فقط ومشفّرة. اضغط على محادثة لمتابعتها.") }
+        TextButton({ confirmAll = true }, enabled = vm.chatList.isNotEmpty()) { Text("مسح الكل") }
+    }
+    if (confirmAll) AlertDialog(
+        onDismissRequest = { confirmAll = false },
+        title = { Text("مسح كل المحادثات؟") }, text = { Text("لا يمكن التراجع عن هذا.") },
+        confirmButton = { TextButton({ vm.clearChats(); confirmAll = false }) { Text("مسح") } },
+        dismissButton = { TextButton({ confirmAll = false }) { Text("إلغاء") } },
+    )
+    if (vm.chatList.isEmpty()) Hint("لا توجد محادثات محفوظة بعد.")
+    LazyColumn(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(vm.chatList, key = { it.id }) { c ->
+            Panel(Modifier.fillMaxWidth().clickable { vm.openChat(c) }) {
+                Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(c.title, maxLines = 2, fontWeight = FontWeight.Medium)
+                        Hint("${fmt.format(Date(c.updated))} · ${c.msgs.count { !it.hidden }} رسالة")
+                    }
+                    TextButton({ vm.deleteChat(c) }) { Text("حذف") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun MemoryScreen(vm: ChatViewModel) = Page(vm, "الذاكرة المحلية") {
     var text by remember { mutableStateOf("") }
     Hint("تُحفظ هنا على هاتفك فقط، مشفّرة. لا تُرسل للسحابة إلا إذا فعّلت ذلك من الإعدادات.")
@@ -309,7 +339,20 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
                 SliderRow("السرعة", Prefs.ttsRate, 0.5f..2f, String.format("%.1f×", Prefs.ttsRate)) { Prefs.putTtsRate(it) }
                 SliderRow("النبرة", Prefs.ttsPitch, 0.5f..2f, String.format("%.1f", Prefs.ttsPitch)) { Prefs.putTtsPitch(it) }
                 Picker("لغة التعرّف على الكلام", listOf("" to "لغة الهاتف", "ar-EG" to "مصري", "ar-SA" to "عربي", "en-US" to "English"), Prefs.sttLang) { Prefs.putSttLang(it) }
-                TextButton({ Speaker.speak(ctx, "أهلاً، أنا شمسو. هذا صوتي بالإعدادات الحالية.") }) { Text("تجربة الصوت") }
+                SwitchRow("تحويل الكلام إلى نص عبر الخادم", "للهواتف بلا خدمة تعرّف على الكلام (مثل هواوي بلا خدمات جوجل). يحتاج نموذج باسم stt في لوحة الأدمن.", Prefs.sttCloud, Prefs::putSttCloud)
+                val recog = remember { VoiceCheck.recognizer(ctx) }
+                var heard by remember { mutableStateOf("") }
+                val tester = remember { HandsFree(ctx, { heard = "سمعتُ: $it" }, { heard = "⚠ $it" }) }
+                Hint("التعرّف على الكلام: " + when (recog) { "ondevice" -> "✓ على الجهاز"; "system" -> "✓ خدمة النظام"; else -> "✗ لا توجد خدمة في الهاتف" + (if (Prefs.sttCloud) "" else "، فعّل التحويل عبر الخادم") })
+                Hint("النطق: ${engines.size} محرك" + (Speaker.problem?.let { " · ⚠ $it" } ?: ""))
+                Row {
+                    TextButton({ Speaker.speak(ctx, "أهلاً، أنا شمسو. هذا صوتي بالإعدادات الحالية.") }) { Text("تجربة الصوت") }
+                    TextButton({
+                        if (Needs.missing(ctx, Need.MIC)) Needs.ask(ctx, Need.MIC) else { heard = "أتكلم الآن…"; tester.listen() }
+                    }) { Text("تجربة الميكروفون") }
+                }
+                if (heard.isNotBlank()) Text(heard, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp))
+                DisposableEffect(Unit) { onDispose { tester.destroy() } }
             }
         }
 

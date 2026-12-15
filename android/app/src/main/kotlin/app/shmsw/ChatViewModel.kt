@@ -23,7 +23,7 @@ enum class Status(val label: String) {
     AWAITING("ينتظر موافقتك"), EXECUTING("ينفذ"), DONE("اكتمل"), FAILED("تعذّر"), STOPPED("متوقف"),
 }
 
-enum class Screen { CHAT, LIVE, MEMORY, LOG, SETTINGS, CAMERAS, REMINDERS, ROUTINES, INTEGRATIONS, QR }
+enum class Screen { HISTORY, CHAT, LIVE, MEMORY, LOG, SETTINGS, CAMERAS, REMINDERS, ROUTINES, INTEGRATIONS, QR }
 enum class StepState { PENDING, RUNNING, DONE, REJECTED, FAILED }
 enum class Decision { APPROVE, APPROVE_REST, REJECT }
 
@@ -46,9 +46,9 @@ class PendingSend(val text: String, val attachment: Attachment?, val memory: Lis
 /** One task = one user request and every tool step it triggers. */
 class TaskCtx(var tainted: Boolean) { var approveRest = false; val executed = mutableListOf<Call>() }
 
-private const val MAX_STEPS = 8
+private const val MAX_STEPS = 14
 
-private fun systemPrompt(memory: List<MemoryItem>, live: String): String = buildString {
+private fun systemPrompt(memory: List<MemoryItem>, live: String, userText: String = ""): String = buildString {
     appendLine("أنت shmsw، مساعد ذكي على هاتف أندرويد. أجب بإيجاز وبلغة المستخدم.")
     appendLine()
     appendLine("الأدوات: تنفّذ المهام على الهاتف عبر الأدوات التالية فقط. لاستدعاء أداة اكتب كتلة بهذا الشكل بالضبط (حتى ${Tools.MAX_CALLS_PER_REPLY} كتل في الرد الواحد، وتصلك النتائج في رسالة تالية):")
@@ -56,6 +56,8 @@ private fun systemPrompt(memory: List<MemoryItem>, live: String): String = build
     appendLine("""{"tool":"open_app","args":{"name":"Chrome"}}""")
     appendLine("```")
     appendLine("للمهام المركبة: قسّمها إلى خطوات ونفّذها بالترتيب، وراجع نتيجة كل أداة قبل المتابعة. الأدوات التي تفتح تطبيقاً آخر ضعها في آخر الخطوات لأن shmsw يتوقف مؤقتاً عندها حتى يعود المستخدم. عندما تنتهي، أو إن لم تلزم أدوات، أجب بنص عادي بلا كتل. لا تستدعِ أداة إلا لخدمة طلب المستخدم الصريح. التطبيق يطلب موافقة المستخدم على كل أداة غير تلقائية، وقد يرفض خطوة فتصلك النتيجة «رفض»: لا تكررها.")
+    appendLine()
+    appendLine(Skills.forRequest(userText))
     appendLine()
     appendLine("الأدوات المتاحة:")
     appendLine(Tools.promptList())
@@ -92,6 +94,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var selected by mutableStateOf<String?>(null)
     var quota by mutableStateOf<Quota?>(null); private set
     val items = mutableStateListOf<Item>()
+    private var chatId = System.currentTimeMillis()
+    var chatList by mutableStateOf<List<ChatRec>>(emptyList()); private set
     var draft by mutableStateOf("")
     var attachment by mutableStateOf<Attachment?>(null); private set
     var pending by mutableStateOf<PendingSend?>(null); private set
@@ -165,7 +169,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun onOAuthError(msg: String) { error = msg }
 
     fun signOut() {
-        stopAll(log = false); api.signOut(); session = null; items.clear(); models = emptyList(); quota = null; screen = Screen.CHAT
+        stopAll(log = false); persist(); api.signOut(); session = null; chatId = System.currentTimeMillis(); items.clear(); models = emptyList(); quota = null; screen = Screen.CHAT
     }
 
     // ---------- navigation ----------
@@ -173,6 +177,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (screen == Screen.LIVE && s != Screen.LIVE) LiveHub.stopCamera()
         screen = s
         when (s) {
+            Screen.HISTORY -> { persist(); refreshChats() }
             Screen.MEMORY -> memoryItems = store.memory()
             Screen.LOG -> auditItems = store.auditList()
             Screen.CAMERAS -> cameras = store.cameras()
@@ -241,7 +246,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         store.audit("sent_to_cloud", "طلب: ${text.take(80)} | أُرسل: $shared")
 
         val t = TaskCtx(tainted = imgs.isNotEmpty() || fileText != null)
-        val sys = systemPrompt(p.memory, if (p.live.isNotEmpty()) LiveHub.describeSources() else "")
+        val sys = systemPrompt(p.memory, if (p.live.isNotEmpty()) LiveHub.describeSources() else "", p.text)
         job = viewModelScope.launch {
             try {
                 agentLoop(t, sys)
@@ -258,7 +263,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- the agent: plan -> tool -> result -> next step, until the model answers in plain text ----------
     private suspend fun agentLoop(t: TaskCtx, sys: String) {
-        var steps = 0
+        var steps = 0; var retries = 0
         reloadIntegrations()   // pick up the admin's latest switches before acting
         while (true) {
             status = Status.ANALYZING
@@ -267,7 +272,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val (clean, calls) = Tools.parse(r.text)
             // Keep the raw reply (with its tool block) in the history so the model sees what it asked for.
             items.add(Bubble("assistant", clean.ifEmpty { if (calls.isEmpty()) "(رد فارغ)" else "" }, hidden = clean.isEmpty() && calls.isNotEmpty(), model = r.text))
-            if (calls.isEmpty()) { finish(clean, StepOutcome.DONE); return }
+            if (calls.isEmpty()) {
+                val bad = Tools.problems(r.text)
+                if (bad.isNotEmpty() && ++retries <= 2) {
+                    items.add(Bubble("user", "نتائج الأدوات:\nلم يُنفَّذ شيء. ${bad.joinToString(" ")}\nأعد الاستدعاء بصيغة صحيحة.", hidden = true))
+                    continue
+                }
+                finish(clean, StepOutcome.DONE); return
+            }
             if (++steps > MAX_STEPS) {
                 items.add(Bubble("assistant", "توقفتُ بعد $MAX_STEPS خطوات للأمان. اطلب مني المتابعة إن أردت."))
                 finish("", StepOutcome.DONE); return
@@ -285,6 +297,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun finish(text: String, o: StepOutcome) {
         status = Status.DONE
+        persist()
+        if (text.isNotBlank() && !Assistant.appVisible) Orb.notifyReply(getApplication(), text.replace(Regex("```.*?```", RegexOption.DOT_MATCHES_ALL), "").trim().take(600))
         if (text.isNotBlank() && (handsFree || speakReplies)) Speaker.speak(getApplication(), text)
     }
 
@@ -331,6 +345,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         left = false
         val s = CompletableDeferred<Unit>(); returnSignal = s
         delay(1500)
+        // While the screen is shared or a control session runs, the user is meant to stay in the other app: keep going.
+        if (left && (LiveHub.screenOn || ScreenControl.armed)) { delay(1200); returnSignal = null; left = false; return }
         if (left) { status = Status.AWAITING; withTimeoutOrNull(600_000) { s.await() } }
         returnSignal = null; left = false
     }
@@ -350,7 +366,26 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (log) store.audit("stop", "إيقاف طارئ: الطلبات والكاميرا والشاشة والصوت")
     }
 
-    fun newChat() { stopAll(log = false); items.clear(); error = null; lastTask = emptyList(); status = Status.READY }
+    /** Saves the open conversation (if it has anything the user wrote) so it appears in the history. */
+    fun persist() {
+        val b = items.filterIsInstance<Bubble>()
+        val first = b.firstOrNull { it.role == "user" && !it.hidden } ?: return
+        val rec = ChatRec(chatId, first.text.replace('\n', ' ').trim().take(50).ifEmpty { "محادثة" }, System.currentTimeMillis(),
+            b.map { SavedMsg(it.role, it.text, it.model, it.attachment, it.hidden) })
+        runCatching { store.saveChat(rec) }
+    }
+    fun refreshChats() { chatList = runCatching { store.chats() }.getOrDefault(emptyList()) }
+    fun openChat(r: ChatRec) {
+        stopAll(log = false); persist()
+        items.clear(); error = null; lastTask = emptyList(); status = Status.READY
+        chatId = r.id
+        r.msgs.forEach { items.add(Bubble(it.role, it.text, it.att, emptyList(), it.hidden, it.model)) }
+        screen = Screen.CHAT
+    }
+    fun deleteChat(r: ChatRec) { store.deleteChat(r.id); refreshChats() }
+    fun clearChats() { store.clearChats(); refreshChats() }
+
+    fun newChat() { stopAll(log = false); persist(); chatId = System.currentTimeMillis(); items.clear(); error = null; lastTask = emptyList(); status = Status.READY }
 
     // ---------- routines ----------
     fun saveRoutine(name: String) {

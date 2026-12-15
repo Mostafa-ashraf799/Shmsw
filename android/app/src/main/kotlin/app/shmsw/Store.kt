@@ -10,6 +10,8 @@ data class MemoryItem(val id: Long, val text: String)
 /** A camera the user added by hand (JPEG snapshot URL). Password is stored only inside the encrypted file. */
 data class ExtCamera(val id: Long, val name: String, val url: String, val user: String, val pass: String, val lastOk: Long)
 data class Reminder(val id: Long, val text: String, val at: Long, val daily: Boolean)
+data class SavedMsg(val role: String, val text: String, val model: String, val att: String?, val hidden: Boolean)
+data class ChatRec(val id: Long, val title: String, val updated: Long, val msgs: List<SavedMsg>)
 data class Routine(val id: Long, val name: String, val steps: List<Call>)
 
 /** Local, encrypted storage. Nothing here is uploaded. */
@@ -37,6 +39,32 @@ class LocalStore(private val ctx: Context) {
     @Synchronized fun auditList(): List<AuditEntry> =
         readList("audit.bin") { AuditEntry(it.getLong("t"), it.getString("type"), it.getString("s")) }.reversed()
     @Synchronized fun clearAudit() { file("audit.bin").delete() }
+
+    // ---- chat history: kept on this phone only, encrypted. Images are not kept (they are large); text and tool results are. ----
+    @Synchronized fun chats(): List<ChatRec> = readList("chats.bin") { o ->
+        val a = o.getJSONArray("m")
+        ChatRec(o.getLong("id"), o.getString("t"), o.getLong("u"), (0 until a.length()).map { i ->
+            val m = a.getJSONObject(i)
+            SavedMsg(m.getString("r"), m.getString("x"), m.optString("o", m.getString("x")), m.optString("a").ifEmpty { null }, m.optBoolean("h"))
+        })
+    }.sortedByDescending { it.updated }
+    @Synchronized fun saveChat(c: ChatRec) {
+        val others = chats().filter { it.id != c.id }.take(49)
+        val all = listOf(c) + others
+        writeList("chats.bin", all.map { r ->
+            JSONObject().put("id", r.id).put("t", r.title).put("u", r.updated).put("m", JSONArray().also { a ->
+                r.msgs.forEach { m -> a.put(JSONObject().put("r", m.role).put("x", m.text).put("o", m.model).put("a", m.att ?: "").put("h", m.hidden)) }
+            })
+        })
+    }
+    @Synchronized fun deleteChat(id: Long) {
+        writeList("chats.bin", chats().filter { it.id != id }.map { r ->
+            JSONObject().put("id", r.id).put("t", r.title).put("u", r.updated).put("m", JSONArray().also { a ->
+                r.msgs.forEach { m -> a.put(JSONObject().put("r", m.role).put("x", m.text).put("o", m.model).put("a", m.att ?: "").put("h", m.hidden)) }
+            })
+        })
+    }
+    @Synchronized fun clearChats() { file("chats.bin").delete() }
 
     // ---- memory: only what the user chose to save ----
     @Synchronized fun memory(): List<MemoryItem> = readList("memory.bin") { MemoryItem(it.getLong("id"), it.getString("text")) }

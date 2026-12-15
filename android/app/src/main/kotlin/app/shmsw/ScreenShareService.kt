@@ -74,13 +74,13 @@ class ScreenShareService : Service() {
             val img = rd.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
                 val now = SystemClock.elapsedRealtime()
-                if (now - last > 1000) {
+                if (now - last > 300) {
                     last = now
                     val pl = img.planes[0]
                     val pad = (pl.rowStride - pl.pixelStride * w) / pl.pixelStride
                     val bmp = Bitmap.createBitmap(w + pad, hh, Bitmap.Config.ARGB_8888)
                     bmp.copyPixelsFromBuffer(pl.buffer)
-                    LiveHub.screenFrame = LiveHub.encode(Bitmap.createBitmap(bmp, 0, 0, w, hh))
+                    LiveHub.screenFrame = LiveHub.encode(Bitmap.createBitmap(bmp, 0, 0, w, hh)); LiveHub.frameAt = SystemClock.elapsedRealtime()
                 }
             } finally { img.close() }
         }, h)
@@ -91,9 +91,9 @@ class ScreenShareService : Service() {
 
     private fun ask(q: String) {
         if (q.isBlank()) return
-        val frame = LiveHub.screenFrame ?: run { update("لا توجد لقطة بعد. انتظر ثانية وأعد المحاولة."); return }
         update("جارٍ التحليل…")
         scope.launch {
+            val frame = LiveHub.freshScreenFrame() ?: run { update("لا توجد لقطة بعد. انتظر ثانية وأعد المحاولة."); return@launch }
             val store = LocalStore(applicationContext)
             try {
                 store.audit("sent_to_cloud", "سؤال عن الشاشة: ${q.take(80)} | أُرسل: لقطة شاشة")

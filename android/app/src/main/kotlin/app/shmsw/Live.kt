@@ -45,15 +45,33 @@ object LiveHub {
     @Volatile var cameraFrame: String? = null
     @Volatile var screenFrame: String? = null
 
+    @Volatile var frameAt = 0L
     val active get() = cameraOn || screenOn
+
+    /** While the user is inside shmsw itself, a screen frame would only show shmsw, so it is not attached (the model is told to look when needed). */
+    private val screenAttachable get() = screenOn && !Assistant.appVisible
 
     /** Newest frames from every session that is currently on. */
     fun frames(): List<String> = buildList {
         if (cameraOn) cameraFrame?.let(::add)
-        if (screenOn) screenFrame?.let(::add)
+        if (screenAttachable) screenFrame?.let(::add)
     }
 
-    fun describeSources() = listOfNotNull("الكاميرا".takeIf { cameraOn }, "الشاشة".takeIf { screenOn }).joinToString(" + ")
+    fun describeSources() = listOfNotNull("الكاميرا".takeIf { cameraOn }, "الشاشة".takeIf { screenAttachable }).joinToString(" + ")
+
+    /** A screen frame taken with shmsw's own floating logo and bar hidden, so the model sees what is underneath them. */
+    suspend fun freshScreenFrame(): String? {
+        if (!screenOn) return null
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val hidden = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { Orb.setHidden(true) }
+        try {
+            if (hidden) {
+                kotlinx.coroutines.delay(150)
+                while (frameAt < t0 + 100 && android.os.SystemClock.elapsedRealtime() < t0 + 1300) kotlinx.coroutines.delay(60)
+            }
+            return screenFrame
+        } finally { if (hidden) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.Main) { Orb.setHidden(false) } }
+    }
 
     fun encode(b: Bitmap, maxSide: Int = 1280, rotate: Float = 0f): String {
         val s = minOf(1f, maxSide.toFloat() / maxOf(b.width, b.height))
@@ -117,11 +135,14 @@ object Speaker {
     private var engineUsed = ""
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     var speaking by mutableStateOf(false)
+    /** Why speech is not working, in words for the user; null when fine. */
+    var problem by mutableStateOf<String?>(null)
+    var dataMissing by mutableStateOf(false)
 
     private val listener = object : UtteranceProgressListener() {
         override fun onStart(id: String?) { speaking = true; Orb.mode = OrbMode.SPEAKING }
         override fun onDone(id: String?) { finish() }
-        @Deprecated("Deprecated in Java") override fun onError(id: String?) { finish() }
+        @Deprecated("Deprecated in Java") override fun onError(id: String?) { problem = "المحرك رفض النطق. جرّب محركاً آخر من الإعدادات."; finish() }
         override fun onRangeStart(id: String?, start: Int, end: Int, frame: Int) { Orb.pushLevel(0.45f + 0.5f * ((end * 7 + start * 3) % 10) / 10f) }
     }
     private fun finish() { speaking = false; Orb.level = 0f; Orb.mode = OrbMode.IDLE; main.post { Orb.idleSoon(appCtx ?: return@post) } }
@@ -140,23 +161,44 @@ object Speaker {
         if (tts != null && engineUsed != Prefs.ttsEngine) { tts?.shutdown(); tts = null; ready = false }
         if (tts == null) {
             queued = clean; engineUsed = Prefs.ttsEngine
-            val init = TextToSpeech.OnInitListener { st ->
-                if (st == TextToSpeech.SUCCESS) {
-                    val r = tts?.setLanguage(Locale("ar"))
-                    if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts?.language = Locale.getDefault()
-                    tts?.setOnUtteranceProgressListener(listener)
-                    ready = true
-                    queued?.let { say(it) }; queued = null
-                }
-            }
-            tts = if (Prefs.ttsEngine.isBlank()) TextToSpeech(ctx.applicationContext, init) else TextToSpeech(ctx.applicationContext, init, Prefs.ttsEngine)
+            start(ctx.applicationContext, Prefs.ttsEngine, allowFallback = true)
         } else if (!ready) queued = clean else say(clean)
     }
+
+    private fun start(app: Context, engine: String, allowFallback: Boolean) {
+        var created: TextToSpeech? = null
+        var failedEarly = false
+        val init = TextToSpeech.OnInitListener { st ->
+            val t = created
+            if (st != TextToSpeech.SUCCESS || t == null) {
+                if (t == null) failedEarly = true   // reported before the constructor returned
+                runCatching { t?.shutdown() }
+                if (tts === t) { tts = null; ready = false }
+                if (engine.isNotBlank() && allowFallback) { start(app, "", allowFallback = false); return@OnInitListener }   // chosen engine is gone: try the default
+                queued = null; problem = "تعذّر تشغيل محرك النطق. تأكد من وجود محرك تحويل نص إلى كلام في إعدادات الهاتف."
+                return@OnInitListener
+            }
+            var r = t.setLanguage(Locale("ar"))
+            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                dataMissing = true
+                r = t.setLanguage(Locale.getDefault())
+                problem = if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) "المحرك لا يملك صوتاً عربياً ولا صوت لغة الهاتف. ثبّت بيانات الصوت." else "لا يوجد صوت عربي في المحرك الحالي؛ يُستخدم صوت لغة الهاتف."
+                appCtxOrNull()?.let { Needs.ask(it, Need.VOICE_DATA) }
+            } else { dataMissing = false; problem = null }
+            t.setOnUtteranceProgressListener(listener)
+            ready = true
+            queued?.let { say(it) }; queued = null
+        }
+        created = if (engine.isBlank()) TextToSpeech(app, init) else TextToSpeech(app, init, engine)
+        if (!failedEarly) tts = created
+    }
+    private fun appCtxOrNull() = appCtx
 
     private fun say(t: String) {
         speaking = true; Orb.mode = OrbMode.SPEAKING
         tts?.setSpeechRate(Prefs.ttsRate); tts?.setPitch(Prefs.ttsPitch)
-        tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "shmsw")
+        val r = tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "shmsw")
+        if (r == TextToSpeech.ERROR) { problem = "فشل النطق. جرّب محركاً آخر."; speaking = false; Orb.mode = OrbMode.IDLE }
     }
     fun stop() { queued = null; tts?.stop(); speaking = false; Orb.level = 0f; Orb.mode = OrbMode.IDLE }
 }
@@ -169,6 +211,7 @@ class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, 
     var listening by mutableStateOf(false); private set
     private var rec: SpeechRecognizer? = null
     private var errors = 0
+    private var useCloud = false
 
     private val listener = object : RecognitionListener {
         override fun onResults(r: Bundle?) {
@@ -180,7 +223,7 @@ class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, 
             when (code) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> Unit           // silence: just listen again
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> onFail("صلاحية الميكروفون مطلوبة")
-                else -> if (++errors >= 3) onFail("تعذّر التعرف على الصوت. حاول لاحقاً.")
+                else -> if (++errors >= 2) { errors = 0; useCloud = true }   // the phone recognizer keeps failing: switch to the server one
             }
         }
         override fun onReadyForSpeech(p: Bundle?) {}
@@ -194,7 +237,11 @@ class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, 
 
     fun listen() {
         if (listening) return
-        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { onFail("لا توجد خدمة للتعرف على الصوت على هذا الهاتف"); return }
+        if (Prefs.sttCloud || useCloud || !SpeechRecognizer.isRecognitionAvailable(ctx)) {
+            listening = true
+            CloudStt.listen(ctx) { r -> listening = false; r.onSuccess { if (it.isNotBlank()) onText(it) }.onFailure { onFail(it.message ?: "تعذّر تحويل الصوت إلى نص") } }
+            return
+        }
         val r = rec ?: SpeechRecognizer.createSpeechRecognizer(ctx).also { it.setRecognitionListener(listener); rec = it }
         listening = true
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -202,6 +249,6 @@ class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, 
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.sttLang.ifBlank { Locale.getDefault().toLanguageTag() }))
     }
 
-    fun stop() { listening = false; rec?.cancel() }
+    fun stop() { listening = false; CloudStt.cancel(); rec?.cancel() }
     fun destroy() { rec?.destroy(); rec = null; listening = false }
 }

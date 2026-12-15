@@ -56,3 +56,14 @@ calendars, RTSP cameras.
 - أُزيل الدخول عبر Google/GitHub من الصفحة. الدالة `shmsw-admin-auth` (نسخة في `adminauth/index.ts`) تدير: `status`, `bootstrap` (حساب المالك أول مرة، يحتاج رمز إعداد في السر `SHMSW_SETUP_CODE`), `signup`, `login`, `update` (تغيير الاسم/الكلمة بعد تأكيد الكلمة الحالية).
 - الحسابات الجديدة تُنشأ ببريد داخلي وهمي `@pw.shmsw.invalid` ولا تُرسل رسائل. محاولات الدخول مقيّدة (8 فاشلة/10 دقائق لكل اسم).
 - تطبيق الأندرويد ما زال يدخل بـ Google/GitHub.
+
+## تحويل الكلام إلى نص عبر الخادم (احتياطي)
+على الهواتف بلا خدمة تعرّف صوتي (مثل بعض أجهزة هواوي) يستعمل التطبيق دالة `shmsw-stt`. أضف من صفحة الأدمن نموذجاً بالمعرّف (slug) **`stt`** من نوع openai_compatible، مثل Groq: `https://api.groq.com/openai/v1` والنموذج `whisper-large-v3-turbo`، مع مفتاحك. المعرّف `tts` محجوز.
+
+## التوقيع
+يُوقَّع كل build بالمفتاح الثابت `android/app/shmsw-release.jks`، ورقم الإصدار = رقم تشغيل GitHub، فيمكن تحديث أي نسخة بنسخة أحدث. (المفتاح داخل المستودع للتجربة الشخصية؛ للنشر العام انقله إلى GitHub Secrets.)
+
+## التحميل والتثبيت
+- بعد كل build على فرع main/master يُنشأ **GitHub Release** فيه `shmsw.apk` (release) و`shmsw-debug.apk` و`SHA256.txt`. استعمل رابط الـ Release للتحميل بدل رفع الـ APK على Vercel.
+- لو رفعت الـ APK على Vercel فملف `vercel.json` يضبط نوع الملف ويمنع تحويله.
+- إن فشل التثبيت: جرّب `shmsw.apk` (release)، وعطّل «الوضع النقي/Pure mode» أو فحص الأمان في هواوي، وقارن SHA256 للملف المحمّل بالموجود في الـ Release.

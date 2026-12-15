@@ -106,6 +106,7 @@ class Api(ctx: Context) {
     suspend fun models(): List<ModelInfo> {
         val a = call("POST", "/rest/v1/rpc/list_available_models", token(), JSONObject()) as JSONArray
         return (0 until a.length()).map { a.getJSONObject(it).let { m -> ModelInfo(m.getString("slug"), m.getString("display_name"), m.getBoolean("is_default")) } }
+            .filter { it.slug != "stt" && it.slug != "tts" }   // service models for speech, not for chat
     }
 
     suspend fun quota(): Quota = parseQuota(call("POST", "/rest/v1/rpc/my_quota", token(), JSONObject()) as JSONObject)
@@ -154,6 +155,13 @@ class Api(ctx: Context) {
     // ---------- web search (the Tavily key lives only on the server) ----------
     suspend fun search(query: String): JSONObject =
         call("POST", "/functions/v1/shmsw-search", token(), JSONObject().put("query", query), timeoutMs = 30_000) as JSONObject
+
+    /** Server-side speech-to-text (Whisper-compatible model named "stt" in the admin page). Used when the phone has no recognizer. */
+    suspend fun transcribe(audioB64: String, lang: String?): String {
+        val b = JSONObject().put("audio_b64", audioB64).put("mime", "audio/wav")
+        lang?.takeIf { it.isNotBlank() }?.let { b.put("lang", it.substringBefore('-').take(3)) }
+        return (call("POST", "/functions/v1/shmsw-stt", token(), b, timeoutMs = 60_000) as JSONObject).optString("text")
+    }
 
     // ---------- plumbing ----------
     private suspend fun call(method: String, path: String, bearer: String?, body: JSONObject?, timeoutMs: Int = 20_000): Any =

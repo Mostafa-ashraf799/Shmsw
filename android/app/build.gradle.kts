@@ -11,11 +11,24 @@ android {
         applicationId = "app.shmsw"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        // Every CI build gets a higher number, so a new build can always update an older one.
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
         versionName = "0.1.0"
         // Public values only (the publishable key is designed to ship inside apps).
         buildConfigField("String", "SUPABASE_URL", "\"https://ccshmpaejvwpsthbvsww.supabase.co\"")
         buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_lv1axXN_n4UIWP4cxelwXA_NCo3tBbu\"")
+    }
+    // One fixed signing key for every build. Without it each CI run signs with a fresh random debug key,
+    // and Android refuses to install a build over an older one ("App not installed").
+    signingConfigs {
+        create("shmsw") {
+            storeFile = file("shmsw-release.jks")
+            storePassword = "shmsw-binary-beast"
+            keyAlias = "shmsw"
+            keyPassword = "shmsw-binary-beast"
+            // v1 as well as v2/v3: some vendor installers still verify the old jar signature.
+            enableV1Signing = true; enableV2Signing = true; enableV3Signing = true
+        }
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
@@ -24,7 +37,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildTypes {
-        release { isMinifyEnabled = false }
+        debug { signingConfig = signingConfigs.getByName("shmsw") }
+        release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("shmsw") }
     }
 }
 

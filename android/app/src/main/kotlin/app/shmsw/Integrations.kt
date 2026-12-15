@@ -99,8 +99,8 @@ private fun describeCatalog(): String {
 private fun cloud(slug: String, write: Boolean): Integration {
     val i = IntegrationPolicy.bySlug(slug) ?: err("تكامل غير معروف")
     if (!i.cloud) err("هذا ليس تكاملاً سحابياً")
-    if (!i.enabled) err("الإدارة أوقفت هذا التكامل")
-    if (write && !i.allowWrite) err("الإدارة لا تسمح بالكتابة في هذه الخدمة")
+    if (!i.enabled) err("أوقفتَ هذا التكامل من إعدادات التكاملات")
+    if (write && !i.allowWrite) err("الكتابة في هذه الخدمة غير مسموحة. يفعّلها المستخدم من إعدادات التكاملات")
     if (!i.connected) err("الخدمة غير مربوطة. اطلب من المستخدم ربطها من شاشة التكاملات.")
     return i
 }
@@ -114,7 +114,7 @@ private fun cloudCall(e: ToolEnv, slug: String, method: String, path: String, qu
 
 object IntegrationTools {
     val defs: List<ToolDef> = listOf(
-        ToolDef("list_integrations", "{}", "قائمة التطبيقات والخدمات المتاحة مع روابطها وحالة الربط (ما تسمح به الإدارة فقط)", Risk.SAFE,
+        ToolDef("list_integrations", "{}", "قائمة التطبيقات والخدمات المتاحة مع روابطها وحالة الربط (ما يسمح به المستخدم فقط)", Risk.SAFE,
             describe = { "قراءة قائمة التكاملات" }, run = { _, _ -> ToolResult(describeCatalog()) }),
 
         ToolDef("open_integration", """{"slug","link","params"?:{}}""", "فتح تطبيق عبر رابط جاهز من list_integrations (مثل واتساب برقم ونص جاهز، أو بحث في يوتيوب)", Risk.ASK, launches = true,
@@ -123,7 +123,7 @@ object IntegrationTools {
             run = { e, a ->
                 val i = IntegrationPolicy.bySlug(a.s("slug")) ?: err("تكامل غير معروف")
                 if (i.cloud) err("هذا تكامل سحابي: استخدم cloud_read")
-                if (!i.enabled || !i.allowOpen) err("الإدارة أوقفت هذا التطبيق")
+                if (!i.enabled || !i.allowOpen) err("أوقف المستخدم هذا التطبيق من إعدادات التكاملات")
                 val t = i.links.firstOrNull { it.name == a.s("link") } ?: err("رابط غير معروف لهذا التطبيق")
                 val url = fill(t.url, a.optJSONObject("params"))
                 val pm = e.ctx.packageManager
