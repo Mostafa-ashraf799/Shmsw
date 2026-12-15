@@ -297,9 +297,6 @@ dialog.modal { width: min(460px, calc(100vw - 32px)); border-radius: var(--r-sur
 .gate-card { display: flex; flex-direction: column; justify-content: center; gap: 22px; padding: 48px clamp(24px, 8vw, 96px); max-width: 560px; }
 .gate-card h1 { font: 600 28px/1.3 var(--font); }
 .gate-card .brand { padding: 0; margin-bottom: 8px; }
-.oauth { display: flex; flex-direction: column; gap: 10px; }
-.oauth .btn { min-height: 46px; justify-content: flex-start; gap: 12px; padding-inline: 18px; font-size: 15.5px; }
-.oauth svg { width: 20px; height: 20px; }
 @media (max-width: 860px) { .gate { grid-template-columns: 1fr; } .gate-art { display: none; } .gate-card { margin: 0 auto; } }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2822,28 +2819,89 @@ function renderSignIn(message) {
   });
   const wave = h('div', { class: 'gate-wave', 'aria-hidden': 'true' },
     heights.map(([a, b], i) => h('span', { style: `--h:${a.toFixed(2)};--h2:${b.toFixed(2)};--i:${i}` })));
-  const oauth = (provider, label, mark) =>
-    h('button', {
-      class: 'btn', type: 'button',
-      onclick: async (ev) => {
-        ev.currentTarget.disabled = true;
-        const { error } = await sb.auth.signInWithOAuth({ provider, options: { redirectTo: location.origin + location.pathname } });
-        if (error) { toast(errMsg(error), true); ev.currentTarget.disabled = false; }
-      },
-    }, mark, label);
-  const google = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' },
-    svg('circle', { cx: 12, cy: 12, r: 10, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8 }),
-    svg('text', { x: 12, y: 16.4, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: 'currentColor', 'font-family': 'sans-serif' }, 'G'));
-  const github = svg('svg', { viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' },
-    svg('path', { d: 'M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.4-1.5 3.4-1.2 3.4-1.2.6 1.6.2 2.8.1 3.2.8.8 1.3 1.9 1.3 3.1 0 4.6-2.8 5.7-5.5 6 .5.4.9 1.1.9 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3' }));
   $('#app').replaceChildren(
     h('div', { class: 'gate' },
       h('div', { class: 'gate-art' }, wave),
       h('main', { class: 'gate-card' },
         brand(),
-        h('div', null, h('h1', null, 'لوحة إدارة shmsw'), h('p', { class: 'muted', style: 'margin-top:8px' }, 'سجّل الدخول لإدارة نماذج الذكاء الاصطناعي والمستخدمين وحدود الاستهلاك.'), h('p', { class: 'small muted ltr', style: 'margin-top:6px' }, 'from ', h('b', { style: 'color:var(--accent)' }, 'KMTAa'))),
+        h('div', null, h('h1', null, 'لوحة إدارة shmsw'), h('p', { class: 'muted', style: 'margin-top:8px' }, 'ادخل باسم المستخدم وكلمة المرور لإدارة نماذج الذكاء الاصطناعي والمستخدمين وحدود الاستهلاك.'), h('p', { class: 'small muted ltr', style: 'margin-top:6px' }, 'from ', h('b', { style: 'color:var(--accent)' }, 'KMTAa'))),
         message && h('div', { class: 'notice bad', role: 'alert' }, message),
-        h('div', { class: 'oauth' }, oauth('google', 'الدخول عبر Google', google), oauth('github', 'الدخول عبر GitHub', github)))));
+        h('div', { id: 'gate-form' }))));
+  gateForm();
+}
+
+/* ------------------------------------------------------------------ username + password */
+async function authCall(body, token) {
+  const headers = { 'content-type': 'application/json', apikey: cfg.supabaseKey };
+  if (token) headers.authorization = `Bearer ${token}`;
+  const res = await fetch(`${cfg.supabaseUrl}/functions/v1/shmsw-admin-auth`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j?.error?.message || `خطأ ${res.status}`);
+  return j;
+}
+async function takeSession(s) {
+  const { error } = await sb.auth.setSession({ access_token: s.access_token, refresh_token: s.refresh_token });
+  if (error) throw error;
+}
+async function gateForm(mode) {
+  const host = $('#gate-form');
+  if (!host) return;
+  if (!mode) {
+    host.replaceChildren(h('div', { class: 'skeleton', style: 'height:120px' }));
+    try { mode = (await authCall({ action: 'status' })).needs_setup ? 'setup' : 'login'; } catch { mode = 'login'; }
+  }
+  const inp = (id, label, attrs) => h('div', { class: 'field' }, h('label', { for: id }, label), h('input', { id, required: true, ...attrs }));
+  const err = h('div', { class: 'notice bad', role: 'alert', hidden: true });
+  const submit = h('button', { class: 'btn primary', type: 'submit', style: 'min-height:46px' }, mode === 'login' ? 'دخول' : mode === 'signup' ? 'إنشاء الحساب' : 'إنشاء حساب المالك');
+  const fields = [];
+  if (mode === 'setup') fields.push(inp('g-code', 'رمز الإعداد', { type: 'password', autocomplete: 'off', dir: 'ltr' }));
+  fields.push(inp('g-user', 'اسم المستخدم', { type: 'text', autocomplete: 'username', maxlength: 30, autocapitalize: 'none', spellcheck: 'false', dir: 'ltr' }));
+  fields.push(inp('g-pass', 'كلمة المرور', { type: 'password', autocomplete: mode === 'login' ? 'current-password' : 'new-password', minlength: mode === 'login' ? 1 : 8, maxlength: 72, dir: 'ltr' }));
+  const form = h('form', { class: 'gate-form', style: 'display:grid;gap:14px', novalidate: false }, ...fields,
+    mode !== 'login' && h('div', { class: 'hint' }, 'اسم المستخدم حروف وأرقام و _ (من 2 إلى 30). كلمة المرور 8 أحرف على الأقل.'), err, submit);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    err.hidden = true; submit.disabled = true;
+    try {
+      const username = $('#g-user').value.trim(), password = $('#g-pass').value;
+      const body = mode === 'setup' ? { action: 'bootstrap', username, password, setup_code: $('#g-code').value } : { action: mode, username, password };
+      const r = await authCall(body);
+      await takeSession(r.session);
+    } catch (e) { err.textContent = errMsg(e); err.hidden = false; submit.disabled = false; }
+  });
+  const switchBtn = (label, to) => h('button', { class: 'btn ghost small', type: 'button', onclick: () => gateForm(to) }, label);
+  host.replaceChildren(form, h('div', { class: 'row', style: 'margin-top:8px' },
+    mode === 'login' ? switchBtn('ما عندي حساب؟ أنشئ حساباً', 'signup') : mode === 'signup' ? switchBtn('عندي حساب، دخول', 'login') : switchBtn('عندي حساب بالفعل، دخول', 'login')));
+  $(mode === 'setup' ? '#g-code' : '#g-user')?.focus();
+}
+function openAccountSheet() {
+  const f = {};
+  const inp = (k, label, attrs, hint) => { f[k] = h('input', { id: 'a-' + k, ...attrs }); return h('div', { class: 'field' }, h('label', { for: 'a-' + k }, label), f[k], hint && h('div', { class: 'hint' }, hint)); };
+  const err = h('div', { class: 'notice bad', role: 'alert', hidden: true });
+  const save = h('button', { class: 'btn primary', type: 'submit' }, 'حفظ التغييرات');
+  const dlg = h('dialog', { class: 'modal' }, h('form', { class: 'modal-in', style: 'display:grid;gap:14px' },
+    h('h2', null, 'حسابي'),
+    inp('name', 'اسم المستخدم', { type: 'text', maxlength: 30, value: state.me.username, dir: 'ltr', autocapitalize: 'none', autocomplete: 'username' }),
+    inp('new', 'كلمة مرور جديدة', { type: 'password', minlength: 8, maxlength: 72, dir: 'ltr', autocomplete: 'new-password' }, 'اتركها فارغة إن لم ترد تغييرها.'),
+    inp('cur', 'كلمة المرور الحالية', { type: 'password', required: true, dir: 'ltr', autocomplete: 'current-password' }, 'مطلوبة لتأكيد أي تغيير.'),
+    err,
+    h('div', { class: 'modal-foot' }, save, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'إلغاء'))));
+  dlg.querySelector('form').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); err.hidden = true;
+    const nm = f.name.value.trim(), np = f.new.value;
+    const body = { action: 'update', current_password: f.cur.value };
+    if (nm && nm !== state.me.username) body.new_username = nm;
+    if (np) body.new_password = np;
+    if (!body.new_username && !body.new_password) { err.textContent = 'لم تغيّر شيئاً.'; err.hidden = false; return; }
+    save.disabled = true;
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      await authCall(body, session.access_token);
+      if (body.new_username) { state.me.username = nm; renderShell(); navigate(); }
+      toast('تم حفظ حسابك'); dlg.close();
+    } catch (e) { err.textContent = errMsg(e); err.hidden = false; save.disabled = false; }
+  });
+  openDialog(dlg);
 }
 function renderDenied(profile, email) {
   $('#app').replaceChildren(
@@ -2851,7 +2909,7 @@ function renderDenied(profile, email) {
       h('main', { class: 'gate-card', style: 'margin:0 auto' },
         brand(),
         h('h1', null, 'لا يمكن فتح اللوحة بهذا الحساب'),
-        h('p', { class: 'muted' }, `سجّلت الدخول بـ ${email || 'حساب'}${profile ? ` بدور «${roleLabel(profile.role)}»` : ''}، لكن الدخول للوحة غير متاح لهذا الحساب الآن (محظور أو بلا ملف شخصي أو أوقفه المالك).`),
+        h('p', { class: 'muted' }, `سجّلت الدخول بحساب ${profile?.username || ''}${profile ? ` بدور «${roleLabel(profile.role)}»` : ''}، لكن الدخول للوحة غير متاح لهذا الحساب الآن (محظور أو بلا ملف شخصي أو أوقفه المالك).`),
         h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: signOut }, 'الدخول بحساب آخر')))));
 }
 async function signOut() {
@@ -2866,7 +2924,6 @@ const ROUTES = {
   models: { title: 'النماذج', icon: 'cube', render: pageModels, admin: true },
   users: { title: 'المستخدمون', icon: 'users', render: pageUsers },
   plans: { title: 'الخطط', icon: 'sliders', render: pagePlans, admin: true },
-  integrations: { title: 'التكاملات', icon: 'link', render: pageIntegrations, admin: true },
   search: { title: 'البحث في الإنترنت', icon: 'search', render: pageSearch, admin: true },
   logs: { title: 'السجل', icon: 'list', render: pageLogs },
   settings: { title: 'الإعدادات', icon: 'gear', render: pageSettings, settings: true },
@@ -2896,6 +2953,7 @@ function renderShell() {
             h('div', { class: 'avatar', 'aria-hidden': 'true' }, initial),
             h('div', { class: 'who' }, h('b', null, state.me.full_name || state.me.username), h('span', { class: 'small muted' }, roleLabel(state.me.role)))),
           h('div', { class: 'row' }, themeBtn,
+            h('button', { class: 'btn ghost small', type: 'button', onclick: openAccountSheet }, icon('gear'), 'حسابي'),
             h('button', { class: 'btn ghost small', type: 'button', onclick: signOut }, icon('logout'), 'خروج')))),
       h('main', { class: 'main' },
         state.access.level === 'member' && h('div', { class: 'notice', role: 'status' }, state.access.can_manage ? 'دخلت كأدمن عادي: تقدر تشوف الاستهلاك وتعدّل حدود المستخدمين وتوقف الذكاء الاصطناعي لمستخدم. النماذج والتكاملات والخطط والأدوار للأدمن الأساسي فقط.' : 'دخلت كأدمن عادي بصلاحية العرض: تقدر تشوف الإحصائيات والمستخدمين والسجل. التعديل للأدمن الأساسي، وصاحب المشروع يقدر يوسّع صلاحيتك من الإعدادات.'),
