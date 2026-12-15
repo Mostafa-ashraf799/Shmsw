@@ -62,25 +62,25 @@ object Prefs {
 
     private inline fun put(f: SharedPreferences.Editor.() -> Unit) { s().edit().apply(f).apply() }
 
-    fun setTheme(v: String) { theme = v; put { putString("theme", v) } }
-    fun setAccent(v: String) { accent = v; put { putString("accent", v) } }
-    fun setFontScale(v: Float) { fontScale = v.coerceIn(0.85f, 1.4f); put { putFloat("font_scale", fontScale) } }
-    fun setHaptics(v: Boolean) { haptics = v; put { putBoolean("haptics", v) } }
-    fun setMotion(v: String) { motion = v; put { putString("motion", v) } }
-    fun setReplyLength(v: String) { replyLength = v; put { putString("reply_length", v) } }
-    fun setCallName(v: String) { callName = v.take(40); put { putString("call_name", callName) } }
-    fun setPersona(v: String) { persona = v.take(600); put { putString("persona", persona) } }
-    fun setTtsEngine(v: String) { ttsEngine = v; put { putString("tts_engine", v) } }
-    fun setTtsRate(v: Float) { ttsRate = v.coerceIn(0.5f, 2f); put { putFloat("tts_rate", ttsRate) } }
-    fun setTtsPitch(v: Float) { ttsPitch = v.coerceIn(0.5f, 2f); put { putFloat("tts_pitch", ttsPitch) } }
-    fun setSttLang(v: String) { sttLang = v; put { putString("stt_lang", v) } }
-    fun setWakePhrases(v: String) { wakePhrases = v.take(200); put { putString("wake_phrases", wakePhrases) } }
-    fun setVoiceInApp(v: Boolean) { voiceInApp = v; put { putBoolean("voice_in_app", v) } }
-    fun setWakeOn(v: Boolean) { wakeOn = v; put { putBoolean("wake_on", v) } }
-    fun setOrbSize(v: Int) { orbSize = v.coerceIn(44, 120); put { putInt("orb_size", orbSize) } }
-    fun setOrbOpacity(v: Float) { orbOpacity = v.coerceIn(0.35f, 1f); put { putFloat("orb_opacity", orbOpacity) } }
-    fun setOrbAlways(v: Boolean) { orbAlways = v; put { putBoolean("orb_always", v) } }
-    fun setOrbOnShare(v: Boolean) { orbOnShare = v; put { putBoolean("orb_on_share", v) } }
+    fun putTheme(v: String) { theme = v; put { putString("theme", v) } }
+    fun putAccent(v: String) { accent = v; put { putString("accent", v) } }
+    fun putFontScale(v: Float) { fontScale = v.coerceIn(0.85f, 1.4f); put { putFloat("font_scale", fontScale) } }
+    fun putHaptics(v: Boolean) { haptics = v; put { putBoolean("haptics", v) } }
+    fun putMotion(v: String) { motion = v; put { putString("motion", v) } }
+    fun putReplyLength(v: String) { replyLength = v; put { putString("reply_length", v) } }
+    fun putCallName(v: String) { callName = v.take(40); put { putString("call_name", callName) } }
+    fun putPersona(v: String) { persona = v.take(600); put { putString("persona", persona) } }
+    fun putTtsEngine(v: String) { ttsEngine = v; put { putString("tts_engine", v) } }
+    fun putTtsRate(v: Float) { ttsRate = v.coerceIn(0.5f, 2f); put { putFloat("tts_rate", ttsRate) } }
+    fun putTtsPitch(v: Float) { ttsPitch = v.coerceIn(0.5f, 2f); put { putFloat("tts_pitch", ttsPitch) } }
+    fun putSttLang(v: String) { sttLang = v; put { putString("stt_lang", v) } }
+    fun putWakePhrases(v: String) { wakePhrases = v.take(200); put { putString("wake_phrases", wakePhrases) } }
+    fun putVoiceInApp(v: Boolean) { voiceInApp = v; put { putBoolean("voice_in_app", v) } }
+    fun putWakeOn(v: Boolean) { wakeOn = v; put { putBoolean("wake_on", v) } }
+    fun putOrbSize(v: Int) { orbSize = v.coerceIn(44, 120); put { putInt("orb_size", orbSize) } }
+    fun putOrbOpacity(v: Float) { orbOpacity = v.coerceIn(0.35f, 1f); put { putFloat("orb_opacity", orbOpacity) } }
+    fun putOrbAlways(v: Boolean) { orbAlways = v; put { putBoolean("orb_always", v) } }
+    fun putOrbOnShare(v: Boolean) { orbOnShare = v; put { putBoolean("orb_on_share", v) } }
     fun setOrbPos(x: Int, y: Int) { orbX = x; orbY = y; put { putInt("orb_x", x); putInt("orb_y", y) } }
 
     fun wakeList(): List<String> = wakePhrases.split(',', '،', '\n').map { it.trim() }.filter { it.isNotEmpty() }.take(8)

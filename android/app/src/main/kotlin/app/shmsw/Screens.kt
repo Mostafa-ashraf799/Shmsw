@@ -232,7 +232,7 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
     var note by remember { mutableStateOf("") }
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun startWake() {
-        Prefs.setWakeOn(true); ListenService.start(ctx); wake = true
+        Prefs.putWakeOn(true); ListenService.start(ctx); wake = true
         // what the listener needs to be useful: the floating logo (overlay), then not being killed in the background
         when { Needs.missing(ctx, Need.OVERLAY) -> Needs.ask(ctx, Need.OVERLAY); Needs.missing(ctx, Need.BATTERY) -> Needs.ask(ctx, Need.BATTERY) }
     }
@@ -267,14 +267,14 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
             Group("الاستماع الدائم") {
                 SwitchRow("نداء «hi shmsw»", "يبقى يسمع حتى والتطبيق مغلق، ويظهر شعار يتفاعل مع صوتك. يظهر إشعار دائم عندما يكون مفعّلاً.", wake) { on ->
                     note = ""
-                    if (!on) { Prefs.setWakeOn(false); ListenService.stop(ctx); wake = false }
+                    if (!on) { Prefs.putWakeOn(false); ListenService.stop(ctx); wake = false }
                     else if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) micAsk.launch(Manifest.permission.RECORD_AUDIO)
                     else startWake()
                 }
                 if (note.isNotBlank()) Text(note, color = cs.error, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
                 var phrases by remember { mutableStateOf(Prefs.wakePhrases) }
-                OutlinedTextField(phrases, { phrases = it; Prefs.setWakePhrases(it) }, Modifier.fillMaxWidth().padding(vertical = 6.dp), label = { Text("عبارات النداء (افصل بفاصلة)") }, shape = RoundedCornerShape(16.dp), maxLines = 3)
-                SwitchRow("تنفيذ الأوامر الصوتية داخل التطبيق", "مغلق = رد سريع في الشعار العائم بلا أدوات.", Prefs.voiceInApp, Prefs::setVoiceInApp)
+                OutlinedTextField(phrases, { phrases = it; Prefs.putWakePhrases(it) }, Modifier.fillMaxWidth().padding(vertical = 6.dp), label = { Text("عبارات النداء (افصل بفاصلة)") }, shape = RoundedCornerShape(16.dp), maxLines = 3)
+                SwitchRow("تنفيذ الأوامر الصوتية داخل التطبيق", "مغلق = رد سريع في الشعار العائم بلا أدوات.", Prefs.voiceInApp, Prefs::putVoiceInApp)
                 Hint("قد يتوقف الاستماع بعد إعادة تشغيل الهاتف في أندرويد 14 أو أحدث: افتح الإعدادات وفعّله من جديد. ويتوقف مؤقتاً أثناء فتح التطبيق.")
                 Spacer(Modifier.height(8.dp))
             }
@@ -288,10 +288,10 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
                     TextButton({ Needs.ask(ctx, Need.OVERLAY) }) { Text("تفعيل السماح") }
                     TextButton({ overlayOk = Assistant.canOverlay(ctx) }) { Text("تحقّقت، حدّث") }
                 } else Text("✓ السماح بالعرض فوق التطبيقات مفعّل", color = Brand.Ok, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
-                SliderRow("الحجم", Prefs.orbSize.toFloat(), 44f..120f, "${Prefs.orbSize}") { Prefs.setOrbSize(it.toInt()) }
-                SliderRow("الشفافية", Prefs.orbOpacity, 0.35f..1f, "${(Prefs.orbOpacity * 100).toInt()}%") { Prefs.setOrbOpacity(it) }
-                SwitchRow("يظهر أثناء مشاركة الشاشة", "عند الخروج من التطبيق وأنت تشارك.", Prefs.orbOnShare, Prefs::setOrbOnShare)
-                SwitchRow("يبقى ظاهراً دائماً", "طالما الاستماع يعمل.", Prefs.orbAlways) { Prefs.setOrbAlways(it); if (!it) Orb.hideIfUnpinned() else if (overlayOk && ListenService.running) Orb.show(ctx, pin = false) }
+                SliderRow("الحجم", Prefs.orbSize.toFloat(), 44f..120f, "${Prefs.orbSize}") { Prefs.putOrbSize(it.toInt()) }
+                SliderRow("الشفافية", Prefs.orbOpacity, 0.35f..1f, "${(Prefs.orbOpacity * 100).toInt()}%") { Prefs.putOrbOpacity(it) }
+                SwitchRow("يظهر أثناء مشاركة الشاشة", "عند الخروج من التطبيق وأنت تشارك.", Prefs.orbOnShare, Prefs::putOrbOnShare)
+                SwitchRow("يبقى ظاهراً دائماً", "طالما الاستماع يعمل.", Prefs.orbAlways) { Prefs.putOrbAlways(it); if (!it) Orb.hideIfUnpinned() else if (overlayOk && ListenService.running) Orb.show(ctx, pin = false) }
                 Row {
                     TextButton({ Prefs.setOrbPos(-1, -1); note = "" }) { Text("إعادة الموضع") }
                     TextButton({ if (overlayOk) Orb.show(ctx, hideAfterMs = 4000) }, enabled = overlayOk) { Text("تجربة") }
@@ -305,10 +305,10 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
         item {
             Group("الصوت") {
                 SwitchRow("قراءة الردود بصوت عالٍ", "", vm.speakReplies, vm::setSpeak)
-                if (engines.isNotEmpty()) Picker("محرك النطق", listOf("" to "الافتراضي") + engines.map { it.first to it.second }, Prefs.ttsEngine) { Prefs.setTtsEngine(it); Speaker.stop() }
-                SliderRow("السرعة", Prefs.ttsRate, 0.5f..2f, String.format("%.1f×", Prefs.ttsRate)) { Prefs.setTtsRate(it) }
-                SliderRow("النبرة", Prefs.ttsPitch, 0.5f..2f, String.format("%.1f", Prefs.ttsPitch)) { Prefs.setTtsPitch(it) }
-                Picker("لغة التعرّف على الكلام", listOf("" to "لغة الهاتف", "ar-EG" to "مصري", "ar-SA" to "عربي", "en-US" to "English"), Prefs.sttLang) { Prefs.setSttLang(it) }
+                if (engines.isNotEmpty()) Picker("محرك النطق", listOf("" to "الافتراضي") + engines.map { it.first to it.second }, Prefs.ttsEngine) { Prefs.putTtsEngine(it); Speaker.stop() }
+                SliderRow("السرعة", Prefs.ttsRate, 0.5f..2f, String.format("%.1f×", Prefs.ttsRate)) { Prefs.putTtsRate(it) }
+                SliderRow("النبرة", Prefs.ttsPitch, 0.5f..2f, String.format("%.1f", Prefs.ttsPitch)) { Prefs.putTtsPitch(it) }
+                Picker("لغة التعرّف على الكلام", listOf("" to "لغة الهاتف", "ar-EG" to "مصري", "ar-SA" to "عربي", "en-US" to "English"), Prefs.sttLang) { Prefs.putSttLang(it) }
                 TextButton({ Speaker.speak(ctx, "أهلاً، أنا شمسو. هذا صوتي بالإعدادات الحالية.") }) { Text("تجربة الصوت") }
             }
         }
@@ -316,32 +316,32 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
         // look
         item {
             Group("الشكل") {
-                Picker("السمة", listOf("system" to "حسب الهاتف", "light" to "فاتح", "dark" to "داكن"), Prefs.theme) { Prefs.setTheme(it) }
+                Picker("السمة", listOf("system" to "حسب الهاتف", "light" to "فاتح", "dark" to "داكن"), Prefs.theme) { Prefs.putTheme(it) }
                 Column(Modifier.padding(vertical = 8.dp)) {
                     Text("لون التمييز", fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         ACCENTS.forEach { (k, c) ->
-                            Box(Modifier.size(34.dp).clip(CircleShape).background(c).clickable { Prefs.setAccent(k) }, contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(c).clickable { Prefs.putAccent(k) }, contentAlignment = Alignment.Center) {
                                 if (Prefs.accent == k) Text("✓", color = Color.White, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
-                SliderRow("حجم الخط", Prefs.fontScale, 0.85f..1.4f, "${(Prefs.fontScale * 100).toInt()}%") { Prefs.setFontScale(it) }
-                SwitchRow("الاهتزاز عند اللمس", "", Prefs.haptics, Prefs::setHaptics)
-                SwitchRow("الحركات والانتقالات", "أوقفها لو تفضّل واجهة ساكنة.", Prefs.motion != "off") { Prefs.setMotion(if (it) "on" else "off") }
+                SliderRow("حجم الخط", Prefs.fontScale, 0.85f..1.4f, "${(Prefs.fontScale * 100).toInt()}%") { Prefs.putFontScale(it) }
+                SwitchRow("الاهتزاز عند اللمس", "", Prefs.haptics, Prefs::putHaptics)
+                SwitchRow("الحركات والانتقالات", "أوقفها لو تفضّل واجهة ساكنة.", Prefs.motion != "off") { Prefs.putMotion(if (it) "on" else "off") }
             }
         }
 
         // assistant personality
         item {
             Group("أسلوب المساعد") {
-                Picker("طول الردود", listOf("short" to "قصير", "normal" to "عادي", "detailed" to "مفصّل"), Prefs.replyLength) { Prefs.setReplyLength(it) }
+                Picker("طول الردود", listOf("short" to "قصير", "normal" to "عادي", "detailed" to "مفصّل"), Prefs.replyLength) { Prefs.putReplyLength(it) }
                 var nm by remember { mutableStateOf(Prefs.callName) }
-                OutlinedTextField(nm, { nm = it; Prefs.setCallName(it) }, Modifier.fillMaxWidth().padding(vertical = 6.dp), label = { Text("ينادوك بإيه؟") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+                OutlinedTextField(nm, { nm = it; Prefs.putCallName(it) }, Modifier.fillMaxWidth().padding(vertical = 6.dp), label = { Text("ينادوك بإيه؟") }, singleLine = true, shape = RoundedCornerShape(16.dp))
                 var ps by remember { mutableStateOf(Prefs.persona) }
-                OutlinedTextField(ps, { ps = it; Prefs.setPersona(it) }, Modifier.fillMaxWidth().padding(bottom = 8.dp), label = { Text("تعليماتك الدائمة للمساعد") }, placeholder = { Text("مثال: رد بالمصري وبمزاح خفيف") }, shape = RoundedCornerShape(16.dp), minLines = 2, maxLines = 5)
+                OutlinedTextField(ps, { ps = it; Prefs.putPersona(it) }, Modifier.fillMaxWidth().padding(bottom = 8.dp), label = { Text("تعليماتك الدائمة للمساعد") }, placeholder = { Text("مثال: رد بالمصري وبمزاح خفيف") }, shape = RoundedCornerShape(16.dp), minLines = 2, maxLines = 5)
             }
         }
 

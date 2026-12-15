@@ -57,7 +57,7 @@ class ListenService : Service() {
         val n = notification()
         if (Build.VERSION.SDK_INT >= 30) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(ID, n)
         wake = (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "shmsw:listen").also { it.acquire() }
-        Prefs.setWakeOn(true)
+        Prefs.putWakeOn(true)
         loop()
         return START_STICKY
     }
@@ -182,7 +182,7 @@ class ListenService : Service() {
         main.removeCallbacksAndMessages(null)
         runCatching { rec?.destroy() }; rec = null
         runCatching { wake?.release() }; wake = null
-        Prefs.setWakeOn(false); Orb.mode = OrbMode.IDLE; Orb.hide()
+        Prefs.putWakeOn(false); Orb.mode = OrbMode.IDLE; Orb.hide()
         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
 
