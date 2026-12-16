@@ -63,7 +63,7 @@ object Needs {
         val pkg = Uri.parse("package:${ctx.packageName}")
         val i = when (n) {
             Need.OVERLAY -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)
-            Need.ACCESSIBILITY -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            Need.ACCESSIBILITY -> { ScreenControl.enableComponent(ctx); Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
             Need.MIC, Need.CAMERA -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
             Need.NOTIFICATIONS -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
             Need.VOICE_DATA -> Intent("com.android.settings.TTS_SETTINGS")

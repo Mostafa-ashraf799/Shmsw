@@ -68,6 +68,9 @@ QR: look_qr يقرأ الرمز الظاهر في الكاميرا أو الشا
         Skill("settings", listOf("إعدادات", "اعدادات", "واي فاي", "wifi", "بلوتوث", "كشاف", "سطوع", "بطارية", "وضع الطيران", "flashlight", "bluetooth", "settings", "battery"), """
 الإعدادات: open_settings {"page":"wifi"} (أو bluetooth, display, sound, battery, location, notifications, airplane). لوحة سريعة منبثقة: settings_panel {"panel":"internet"}. الكشاف: flashlight {"on":true}. البطارية: get_battery. لا تغيّر شيئاً لم يُطلب.
 """.trimIndent()),
+        Skill("outbox", listOf("فويس", "صوتية", "رسالة صوتية", "قولي", "بلغني", "نبهني", "فقاعة", "ابعتلي", "ابعت لي", "اخبرني لما", "أخبرني عندما", "voice", "notify me", "tell me when"), """
+مراسلة المستخدم: voice_message {"text":"..."} رسالة صوتية تُقرأ وتبقى في المحادثة بزر تشغيل؛ popup_message {"text":"...","speak":true} يُظهر شعارك فوق التطبيقات وتخرج منه فقاعة بالرسالة. استعملهما عندما يطلبهما المستخدم صراحةً، أو عند انتهاء مهمة طويلة وهو في تطبيق آخر. للإبلاغ لاحقاً في وقت محدد استعمل schedule_reminder. لا تُكثر الرسائل: رسالة قصيرة واحدة تكفي، والنظام يمنع أكثر من خمس كل عشر دقائق.
+""".trimIndent()),
         Skill("memory", listOf("تذكر", "تذكّر", "احفظ", "انسَ", "انسى", "remember", "forget"), """
 الذاكرة: save_memory {"text":"..."} فقط عندما يطلب المستخدم أن تحفظ شيئاً، بجملة قصيرة. للحذف: list_memory ثم delete_memory {"id":"..."}.
 """.trimIndent()),

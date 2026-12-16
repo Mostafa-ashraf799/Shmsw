@@ -340,6 +340,7 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
                 SliderRow("النبرة", Prefs.ttsPitch, 0.5f..2f, String.format("%.1f", Prefs.ttsPitch)) { Prefs.putTtsPitch(it) }
                 Picker("لغة التعرّف على الكلام", listOf("" to "لغة الهاتف", "ar-EG" to "مصري", "ar-SA" to "عربي", "en-US" to "English"), Prefs.sttLang) { Prefs.putSttLang(it) }
                 SwitchRow("تحويل الكلام إلى نص عبر الخادم", "للهواتف بلا خدمة تعرّف على الكلام (مثل هواوي بلا خدمات جوجل). يحتاج نموذج باسم stt في لوحة الأدمن.", Prefs.sttCloud, Prefs::putSttCloud)
+                LocalVoiceSettings(ctx)
                 val recog = remember { VoiceCheck.recognizer(ctx) }
                 var heard by remember { mutableStateOf("") }
                 val tester = remember { HandsFree(ctx, { heard = "سمعتُ: $it" }, { heard = "⚠ $it" }) }
@@ -388,6 +389,27 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
             }
         }
 
+        // approvals
+        item {
+            var askAll by remember { mutableStateOf(false) }
+            Group("الموافقة على خطوات المساعد") {
+                Picker("عند تنفيذ المساعد لخطوة", listOf(0 to "اسألني في كل مرة", 1 to "وافق تلقائياً على الخطوات العادية", 2 to "وافق تلقائياً على كل شيء"), Prefs.approveMode) { if (it == 2) askAll = true else Prefs.putApproveMode(it) }
+                Hint(when (Prefs.approveMode) {
+                    0 -> "تظهر لك بطاقة موافقة لكل خطوة تغيّر شيئاً (فتح تطبيق، ضبط منبّه...)."
+                    1 -> "لا تظهر بطاقات للخطوات العادية. تبقى الخطوات الحساسة (الإرسال والاتصال وغيرها) تطلب موافقتك."
+                    else -> "لا تظهر أي بطاقات موافقة. استثناء واحد للأمان: خطوة حساسة بُنيت على محتوى من الإنترنت أو من شاشة/QR/ملف ما زالت تسألك، لأن ذلك المحتوى قد يحاول خداع المساعد."
+                })
+                Hint("تقدر توقف المهمة في أي لحظة بزر الإيقاف. كل ما يُنفَّذ تلقائياً يُسجَّل في سجل العمليات. أذونات أندرويد نفسها (الميكروفون، العرض فوق التطبيقات…) لا يمكن لأي تطبيق الموافقة عليها عنك.")
+            }
+            if (askAll) AlertDialog(
+                onDismissRequest = { askAll = false },
+                title = { Text("الموافقة التلقائية على كل شيء؟") },
+                text = { Text("سينفّذ المساعد ما يراه مناسباً دون أن يسألك، بما في ذلك إرسال رسائل واتصالات وتغييرات في الإعدادات. أنت المسؤول عمّا يحدث. هل تريد المتابعة؟") },
+                confirmButton = { TextButton({ Prefs.putApproveMode(2); askAll = false }) { Text("نعم، فعّلها") } },
+                dismissButton = { TextButton({ askAll = false }) { Text("إلغاء") } },
+            )
+        }
+
         // privacy
         item {
             Group("الخصوصية") {
@@ -427,5 +449,53 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
                 LogoMark(30.dp); Spacer(Modifier.width(8.dp)); Hint("shmsw · from KMTAa")
             }
         }
+    }
+}
+
+
+/** On-device speech recognition: switch, installed/available models with download progress, and a custom link. */
+@Composable
+private fun LocalVoiceSettings(ctx: android.content.Context) {
+    val installed = remember(LocalModels.rev) { LocalModels.installed(ctx) }
+    var custom by remember { mutableStateOf("") }
+    var confirmDel by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.padding(vertical = 6.dp)) {
+        Text("التعرّف على الكلام على الجهاز (بدون إنترنت)", fontWeight = FontWeight.SemiBold)
+        Hint("نزّل نموذجاً مرة واحدة، وبعدها يُحوَّل صوتك إلى نص داخل هاتفك ولا يخرج منه. يعمل أيضاً مع كلمة التنبيه على الهواتف بلا خدمة صوتية.")
+        SwitchRow("استعمال النموذج المحلي", if (installed.isEmpty()) "نزّل نموذجاً أولاً" else "", Prefs.sttLocal && installed.isNotEmpty()) { Prefs.putSttLocal(it && installed.isNotEmpty()) }
+        installed.forEach { id ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(Prefs.sttLocalModel == id, { Prefs.putSttLocalModel(id); LocalStt.unload(); Prefs.putSttLocal(true) })
+                Column(Modifier.weight(1f)) { Text(LocalModels.titleOf(id)); Hint("${LocalModels.sizeMb(ctx, id)} MB على الهاتف") }
+                TextButton({ confirmDel = id }) { Text("حذف") }
+            }
+        }
+        Text("نماذج متاحة", Modifier.padding(top = 10.dp), fontWeight = FontWeight.Medium)
+        LocalModels.catalog.filter { it.id !in installed }.forEach { m ->
+            val pr = LocalModels.progress[m.id]
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(m.title); Hint("${m.mb} MB" + if (m.note.isNotEmpty()) " · ${m.note}" else "")
+                    if (pr != null) { if (pr < 0f) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp)) else LinearProgressIndicator({ pr }, Modifier.fillMaxWidth().padding(top = 4.dp)) }
+                }
+                if (pr == null) TextButton({ LocalModels.download(ctx, m.id, m.url) }) { Text("تنزيل") }
+                else TextButton({ LocalModels.cancelDownload(m.id) }) { Text("إلغاء") }
+            }
+        }
+        Text("رابط نموذج آخر", Modifier.padding(top = 10.dp), fontWeight = FontWeight.Medium)
+        Hint("ملف zip بصيغة Vosk من أي مصدر، مثل رابط resolve من Hugging Face. تأكد من مصدره قبل التنزيل.")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(custom, { custom = it.take(400) }, Modifier.weight(1f), placeholder = { Text("https://…/model.zip") }, singleLine = true)
+            TextButton({ val id = LocalModels.customId(custom); LocalModels.download(ctx, id, custom); custom = "" }, enabled = custom.startsWith("https://")) { Text("تنزيل") }
+        }
+        LocalModels.error?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+    }
+    confirmDel?.let { id ->
+        AlertDialog(
+            onDismissRequest = { confirmDel = null },
+            title = { Text("حذف النموذج؟") }, text = { Text(LocalModels.titleOf(id)) },
+            confirmButton = { TextButton({ LocalModels.delete(ctx, id); confirmDel = null }) { Text("حذف") } },
+            dismissButton = { TextButton({ confirmDel = null }) { Text("إلغاء") } },
+        )
     }
 }

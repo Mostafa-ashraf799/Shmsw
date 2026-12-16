@@ -52,6 +52,18 @@ object Reminders {
         return true
     }
 
+    /** A message from the assistant (not a reminder the user created): shown as a notification when the logo cannot be drawn. */
+    fun message(ctx: Context, text: String) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("messages", "رسائل المساعد", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(ctx, 1, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(ctx, "messages")
+            .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("shmsw")
+            .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open).setAutoCancel(true).build()
+        nm.notify((System.nanoTime() % Int.MAX_VALUE).toInt(), n)
+    }
+
     fun notify(ctx: Context, r: Reminder) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "التذكيرات", NotificationManager.IMPORTANCE_DEFAULT))
@@ -77,7 +89,10 @@ class ReminderReceiver : BroadcastReceiver() {
             !Reminders.notificationsAllowed(ctx) -> store.audit("reminder_suppressed", "الإشعارات غير مفعّلة: ${r.text}")
             Reminders.inQuietHours(ctx) -> store.audit("reminder_suppressed", "ساعات الهدوء: ${r.text}")
             !Reminders.takeDailySlot(ctx) -> store.audit("reminder_suppressed", "تجاوز الحد اليومي: ${r.text}")
-            else -> { Reminders.notify(ctx, r); store.audit("reminder_shown", r.text) }
+            else -> {
+                Reminders.notify(ctx, r); store.audit("reminder_shown", r.text)
+                if (Assistant.canOverlay(ctx) && !Assistant.appVisible) Orb.notifyReply(ctx, "⏰ " + r.text)   // the logo pops up with the message too
+            }
         }
     }
 }

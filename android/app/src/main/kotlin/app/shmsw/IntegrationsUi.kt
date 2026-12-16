@@ -73,7 +73,7 @@ fun IntegrationsScreen(vm: ChatViewModel) = Page(vm, "التكاملات", back 
                     }
                     Note("يقرأ الذكاء الاصطناعي ما على شاشتك ويضغط ويكتب نيابةً عنك عبر خدمة إمكانية الوصول. تُبدأ الجلسة بيدك فقط، ويظهر مؤشر دائم، وتنتهي بزر الإيقاف أو بعد 10 دقائق خمول. كل خطوة تحتاج موافقتك، ولا يُلمس أي حقل كلمة مرور ولا تطبيقات البنوك والمحافظ وكلمات المرور وإعدادات النظام.")
                     when {
-                        !connected -> OutlinedButton({ ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("تفعيل shmsw في إمكانية الوصول") }
+                        !connected -> OutlinedButton({ ScreenControl.enableComponent(ctx); ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("تفعيل shmsw في إمكانية الوصول") }
                         ScreenControl.armed -> Button({ vm.disarmScreenControl() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("إيقاف جلسة التحكم") }
                         else -> Button({ consent = true }) { Text("بدء جلسة تحكم") }
                     }

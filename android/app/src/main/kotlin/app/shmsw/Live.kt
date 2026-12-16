@@ -237,6 +237,11 @@ class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, 
 
     fun listen() {
         if (listening) return
+        if (LocalStt.ready(ctx)) {
+            listening = true
+            LocalStt.listen(ctx) { r -> listening = false; r.onSuccess { if (it.isNotBlank()) onText(it) }.onFailure { onFail(it.message ?: "تعذّر التعرّف المحلي") } }
+            return
+        }
         if (Prefs.sttCloud || useCloud || !SpeechRecognizer.isRecognitionAvailable(ctx)) {
             listening = true
             CloudStt.listen(ctx) { r -> listening = false; r.onSuccess { if (it.isNotBlank()) onText(it) }.onFailure { onFail(it.message ?: "تعذّر تحويل الصوت إلى نص") } }
@@ -249,6 +254,6 @@ class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, 
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.sttLang.ifBlank { Locale.getDefault().toLanguageTag() }))
     }
 
-    fun stop() { listening = false; CloudStt.cancel(); rec?.cancel() }
+    fun stop() { listening = false; CloudStt.cancel(); LocalStt.cancel(); rec?.cancel() }
     fun destroy() { rec?.destroy(); rec = null; listening = false }
 }

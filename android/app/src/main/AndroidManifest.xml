@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- the floating logo is drawn over other apps; the user grants this in system settings and can revoke it any time -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -77,15 +78,22 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 
+        <!-- Keeps a running request alive after the user leaves the app; exists only while a task runs -->
+        <service
+            android:name=".TaskService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- Wake-phrase listening: visible notification + stop button, started only by the user -->
         <service
             android:name=".ListenService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
-        <!-- Level 2: screen control. Off until the user enables it in system Accessibility settings; acts only on approved tool calls. -->
+        <!-- Level 2: screen control. Shipped switched off (enabled=false) and switched on by the app only when the user asks for screen control. Off until the user enables it in system Accessibility settings; acts only on approved tool calls. -->
         <service
             android:name=".ShmswAccessibility"
+            android:enabled="false"
             android:exported="false"
             android:label="shmsw"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

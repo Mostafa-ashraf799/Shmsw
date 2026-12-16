@@ -119,7 +119,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     val busy get() = status == Status.ANALYZING || status == Status.PREPARING || status == Status.EXECUTING
 
-    init { if (session != null) refresh() }
+    init { BgTask.onStop = { viewModelScope.launch { stopAll() } }; if (session != null) refresh() }
 
     // ---------- account ----------
     fun refresh() = viewModelScope.launch {
@@ -248,6 +248,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val t = TaskCtx(tainted = imgs.isNotEmpty() || fileText != null)
         val sys = systemPrompt(p.memory, if (p.live.isNotEmpty()) LiveHub.describeSources() else "", p.text)
         job = viewModelScope.launch {
+            BgTask.begin(getApplication())
             try {
                 agentLoop(t, sys)
                 lastTask = t.executed.toList()
@@ -257,7 +258,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 // Nothing was answered: give the message back so the user can retry.
                 if (items.lastOrNull() is Bubble && (items.last() as Bubble).role == "user" && !(items.last() as Bubble).hidden) items.removeAt(items.lastIndex)
                 draft = p.text; attachment = att
-            }
+            } finally { BgTask.end(getApplication()) }
         }
     }
 
@@ -298,12 +299,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun finish(text: String, o: StepOutcome) {
         status = Status.DONE
         persist()
-        if (text.isNotBlank() && !Assistant.appVisible) Orb.notifyReply(getApplication(), text.replace(Regex("```.*?```", RegexOption.DOT_MATCHES_ALL), "").trim().take(600))
+        if (text.isNotBlank()) Outbox.tell(getApplication(), text.replace(Regex("```.*?```", RegexOption.DOT_MATCHES_ALL), "").trim(), urgent = true)
         if (text.isNotBlank() && (handsFree || speakReplies)) Speaker.speak(getApplication(), text)
     }
 
     private fun history(): List<Msg> {
-        val b = items.filterIsInstance<Bubble>()
+        // the little 🔊/💬 messages the assistant pushed to the user are shown in the chat but are not part of the conversation it re-reads
+        val b = items.filterIsInstance<Bubble>().filterNot { it.role == "assistant" && (it.text.startsWith("🔊 ") || it.text.startsWith("💬 ")) }
         return b.mapIndexed { i, m -> Msg(m.role, if (m.role == "assistant" || i == b.lastIndex) m.model else m.text, m.images) }
     }
 
@@ -313,8 +315,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val item = ActionItem(c, Tools.describe(c), t.tainted && def.risk == Risk.ASK, def.sensitive)
         items.add(item)
         store.audit("action_proposed", item.desc)
-        if (def.risk == Risk.ASK && !(t.approveRest && !def.sensitive && !t.tainted)) {
+        val auto = when (Prefs.approveMode) { 1 -> !def.sensitive && !t.tainted; 2 -> !(def.sensitive && t.tainted); else -> false }
+        if (def.risk == Risk.ASK && auto) store.audit("action_auto_approved", item.desc)
+        if (def.risk == Risk.ASK && !auto && !(t.approveRest && !def.sensitive && !t.tainted)) {
             status = Status.AWAITING
+            Outbox.tell(getApplication(), "أحتاج موافقتك: ${item.desc}", urgent = true)
             when (item.decision.await()) {
                 Decision.REJECT -> { item.state = StepState.REJECTED; store.audit("action_rejected", item.desc); return ToolResult("المستخدم رفض هذه الخطوة") }
                 Decision.APPROVE_REST -> { t.approveRest = true; store.audit("action_approved", item.desc) }
@@ -326,7 +331,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) { def.run(ToolEnv(getApplication(), lastFile, store, api) { qrShow = it }, c.args) }
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
-            if (e is NeedException) Needs.ask(getApplication(), e.need)
+            if (e is NeedException) { Needs.ask(getApplication(), e.need); Outbox.tell(getApplication(), "أحتاج منك تفعيل «${e.need.title}» لأكمل", urgent = true) }
             item.state = StepState.FAILED; item.result = e.message ?: "تعذّر التنفيذ"
             store.audit("action_failed", "${item.desc}: ${item.result}")
             return ToolResult("فشل: ${item.result}")
@@ -336,6 +341,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         t.executed.add(c)
         if (res.images.isNotEmpty()) { t.tainted = true; store.audit("sent_to_cloud", "نتيجة ${c.name}: ${res.images.size} صورة") }
         if (res.untrusted) { t.tainted = true; store.audit("sent_to_cloud", "نتيجة ${c.name}: نص من مصدر خارجي (${res.text.length} حرف)") }
+        if (c.name == "voice_message") items.add(Bubble("assistant", "🔊 " + c.args.s("text")))
+        else if (c.name == "popup_message") items.add(Bubble("assistant", "💬 " + c.args.s("text")))
         if (def.launches) awaitReturn()
         return res
     }
@@ -346,7 +353,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val s = CompletableDeferred<Unit>(); returnSignal = s
         delay(1500)
         // While the screen is shared or a control session runs, the user is meant to stay in the other app: keep going.
-        if (left && (LiveHub.screenOn || ScreenControl.armed)) { delay(1200); returnSignal = null; left = false; return }
+        if (left && (LiveHub.screenOn || ScreenControl.armed || Assistant.canOverlay(getApplication()))) { delay(1200); returnSignal = null; left = false; return }
         if (left) { status = Status.AWAITING; withTimeoutOrNull(600_000) { s.await() } }
         returnSignal = null; left = false
     }
@@ -454,5 +461,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (e is ApiException && e.code == "signed_out") session = null
         error = (e as? ApiException)?.message ?: "حدث خطأ غير متوقع"
         status = Status.FAILED
+        Outbox.tell(getApplication(), "تعذّر إكمال المهمة: $error", urgent = true)
     }
 }

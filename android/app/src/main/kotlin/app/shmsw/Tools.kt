@@ -214,6 +214,34 @@ object Tools {
                 val r = Reminder(System.nanoTime() / 1000, a.s("text"), at, a.optBoolean("daily")); e.store.putReminder(r); Reminders.schedule(e.ctx, r)
                 ToolResult("تم ضبط التذكير")
             }),
+        ToolDef("voice_message", """{"text"}""", "رسالة صوتية للمستخدم: تُقرأ بصوتك الآن وتظهر في المحادثة مع زر إعادة التشغيل. استعملها عندما يطلبها أو لإبلاغه بشيء مهم وهو لا ينظر للشاشة. جملة أو جملتان فقط", Risk.SAFE,
+            check = { if (it.ok("text", 500)) null else "نص الرسالة مطلوب (حتى 500 حرف)" },
+            describe = { "رسالة صوتية للمستخدم" }, run = { e, a ->
+                Outbox.allow(e.ctx)
+                val txt = a.s("text")
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    Speaker.speak(e.ctx, txt)
+                    if (!Assistant.appVisible) Orb.notifyReply(e.ctx, txt)
+                }
+                if (!Assistant.appVisible && !Assistant.canOverlay(e.ctx) && Reminders.notificationsAllowed(e.ctx)) Reminders.message(e.ctx, txt)
+                ToolResult("أُرسلت الرسالة الصوتية للمستخدم")
+            }),
+        ToolDef("popup_message", """{"text","speak"?}""", "رسالة نصية قصيرة للمستخدم: يظهر شعارك فوق التطبيقات وتخرج منه فقاعة فيها الرسالة (أو إشعار إن لم يُسمح بالعرض فوق التطبيقات). speak=true لتُقرأ بصوت عالٍ أيضاً", Risk.SAFE,
+            check = { if (it.ok("text", 400)) null else "نص الرسالة مطلوب (حتى 400 حرف)" },
+            describe = { "رسالة للمستخدم عبر الشعار" }, run = { e, a ->
+                Outbox.allow(e.ctx)
+                val txt = a.s("text"); val say = a.optBoolean("speak")
+                if (Assistant.appVisible) {
+                    if (say) android.os.Handler(android.os.Looper.getMainLooper()).post { Speaker.speak(e.ctx, txt) }
+                    ToolResult("ظهرت الرسالة في المحادثة")
+                } else {
+                    if (Assistant.canOverlay(e.ctx)) Orb.notifyReply(e.ctx, txt)
+                    else if (Reminders.notificationsAllowed(e.ctx)) Reminders.message(e.ctx, txt)
+                    else err("لا يمكن إظهار رسالة خارج التطبيق: العرض فوق التطبيقات والإشعارات غير مفعّلين")
+                    if (say) android.os.Handler(android.os.Looper.getMainLooper()).post { Speaker.speak(e.ctx, txt) }
+                    ToolResult("أُرسلت الرسالة للمستخدم")
+                }
+            }),
         ToolDef("camera_snapshot", """{"name"}""", "لقطة من كاميرا خارجية أضافها المستخدم (تُرسل الصورة للنموذج)", Risk.ASK,
             check = { if (it.ok("name", 60)) null else "اسم الكاميرا مطلوب" },
             describe = { "لقطة من الكاميرا «${it.s("name")}»" }, run = { e, a ->
@@ -289,4 +317,25 @@ object ExternalCameras {
         while (true) { val n = read(buf); if (n < 0) break; out.write(buf, 0, n); if (out.size() > max) err("الصورة أكبر من الحد المسموح") }
         return out.toByteArray()
     }
+}
+
+
+/** Keeps the assistant from nagging: a few messages per ten minutes, and none outside the app during the user's quiet hours. */
+object Outbox {
+    private val sent = ArrayDeque<Long>()
+    @Synchronized fun allow(ctx: Context) {
+        val now = System.currentTimeMillis()
+        while (sent.isNotEmpty() && now - sent.first() > 600_000) sent.removeFirst()
+        if (sent.size >= 5) err("أرسلتَ عدة رسائل للمستخدم قبل قليل. لا تُكثر؛ انتظر أو ضمّها في رسالة واحدة")
+        if (!Assistant.appVisible && Reminders.inQuietHours(ctx)) err("الآن ساعات الهدوء التي حدّدها المستخدم، فلا تُرسل له رسائل خارج التطبيق")
+        sent.addLast(now)
+    }
+}
+
+/** Reaches the user when the app is not in front: the logo pops a bubble over whatever app is open; a notification is used when the logo cannot be drawn or the message needs action. */
+fun Outbox.tell(ctx: Context, text: String, urgent: Boolean = false) {
+    if (Assistant.appVisible || text.isBlank()) return
+    val t = text.take(600)
+    if (Assistant.canOverlay(ctx)) Orb.notifyReply(ctx, t)
+    if ((urgent || !Assistant.canOverlay(ctx)) && Reminders.notificationsAllowed(ctx) && !Reminders.inQuietHours(ctx)) Reminders.message(ctx, t)
 }

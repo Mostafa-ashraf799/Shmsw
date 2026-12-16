@@ -419,6 +419,15 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.padding(top = 6.dp)) { LogoMark(22.dp) }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (m.text.startsWith("🔊 ")) {
+                        val ctx = LocalContext.current
+                        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.widthIn(max = 320.dp)) {
+                            Row(Modifier.padding(start = 6.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton({ Speaker.speak(ctx, m.text.removePrefix("🔊 ")) }) { Text("▶", fontSize = 18.sp) }
+                                Text(m.text.removePrefix("🔊 "), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    } else
                     GenUi.split(m.text).forEach { seg ->
                         when (seg) {
                             is Seg.Md -> Text(seg.text, style = MaterialTheme.typography.bodyLarge)

@@ -17,6 +17,14 @@ import androidx.compose.runtime.setValue
 // =====================================================================================================
 
 object ScreenControl {
+    /** The accessibility service ships disabled; the app turns it on only when the user chooses to use screen control. */
+    fun enableComponent(ctx: android.content.Context) {
+        runCatching {
+            ctx.packageManager.setComponentEnabledSetting(android.content.ComponentName(ctx, ShmswAccessibility::class.java),
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+        }
+    }
+
     var armed by mutableStateOf(false); private set
     @Volatile private var lastUse = 0L
     private const val IDLE_MS = 10 * 60_000L
