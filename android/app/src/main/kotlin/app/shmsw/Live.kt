@@ -138,6 +138,10 @@ object Speaker {
     /** Why speech is not working, in words for the user; null when fine. */
     var problem by mutableStateOf<String?>(null)
     var dataMissing by mutableStateOf(false)
+    /** No speech engine is installed and server speech is off: the app shows what to do (see TtsHelpDialog). */
+    var noEngine by mutableStateOf(false)
+    private var warnedNoEngine = false
+    fun hasEngine(ctx: Context) = ctx.packageManager.queryIntentServices(Intent("android.intent.action.TTS_SERVICE"), 0).isNotEmpty()
 
     private val listener = object : UtteranceProgressListener() {
         override fun onStart(id: String?) { speaking = true; Orb.mode = OrbMode.SPEAKING }
@@ -145,6 +149,8 @@ object Speaker {
         @Deprecated("Deprecated in Java") override fun onError(id: String?) { problem = "المحرك رفض النطق. جرّب محركاً آخر من الإعدادات."; finish() }
         override fun onRangeStart(id: String?, start: Int, end: Int, frame: Int) { Orb.pushLevel(0.45f + 0.5f * ((end * 7 + start * 3) % 10) / 10f) }
     }
+    internal fun cloudStarted() { speaking = true; Orb.mode = OrbMode.SPEAKING }
+    internal fun cloudFinished(err: String? = null) { if (err != null) problem = err; finish() }
     private fun finish() { speaking = false; Orb.level = 0f; Orb.mode = OrbMode.IDLE; main.post { Orb.idleSoon(appCtx ?: return@post) } }
     private var appCtx: Context? = null
 
@@ -158,6 +164,11 @@ object Speaker {
         appCtx = ctx.applicationContext
         val clean = text.replace(Regex("```.*?```", RegexOption.DOT_MATCHES_ALL), " ").replace(Regex("[*_`#>]"), "").take(1500)
         if (clean.isBlank()) return
+        if (Prefs.ttsCloud || !hasEngine(ctx)) {
+            if (Prefs.ttsCloud) { CloudTts.speak(ctx, clean); return }
+            if (!warnedNoEngine) { warnedNoEngine = true; noEngine = true }
+            return
+        }
         if (tts != null && engineUsed != Prefs.ttsEngine) { tts?.shutdown(); tts = null; ready = false }
         if (tts == null) {
             queued = clean; engineUsed = Prefs.ttsEngine
@@ -200,7 +211,7 @@ object Speaker {
         val r = tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "shmsw")
         if (r == TextToSpeech.ERROR) { problem = "فشل النطق. جرّب محركاً آخر."; speaking = false; Orb.mode = OrbMode.IDLE }
     }
-    fun stop() { queued = null; tts?.stop(); speaking = false; Orb.level = 0f; Orb.mode = OrbMode.IDLE }
+    fun stop() { queued = null; CloudTts.stop(); tts?.stop(); speaking = false; Orb.level = 0f; Orb.mode = OrbMode.IDLE }
 }
 
 /**
@@ -237,11 +248,6 @@ class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, 
 
     fun listen() {
         if (listening) return
-        if (LocalStt.ready(ctx)) {
-            listening = true
-            LocalStt.listen(ctx) { r -> listening = false; r.onSuccess { if (it.isNotBlank()) onText(it) }.onFailure { onFail(it.message ?: "تعذّر التعرّف المحلي") } }
-            return
-        }
         if (Prefs.sttCloud || useCloud || !SpeechRecognizer.isRecognitionAvailable(ctx)) {
             listening = true
             CloudStt.listen(ctx) { r -> listening = false; r.onSuccess { if (it.isNotBlank()) onText(it) }.onFailure { onFail(it.message ?: "تعذّر تحويل الصوت إلى نص") } }
@@ -254,6 +260,6 @@ class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, 
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.sttLang.ifBlank { Locale.getDefault().toLanguageTag() }))
     }
 
-    fun stop() { listening = false; CloudStt.cancel(); LocalStt.cancel(); rec?.cancel() }
+    fun stop() { listening = false; CloudStt.cancel(); rec?.cancel() }
     fun destroy() { rec?.destroy(); rec = null; listening = false }
 }

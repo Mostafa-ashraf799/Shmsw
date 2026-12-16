@@ -85,7 +85,6 @@ class ListenService : Service() {
         // stand down while the app is open (it uses the mic itself) or while the assistant is talking (so it doesn't hear itself)
         if (Assistant.appVisible || Speaker.speaking) { loop(900); return }
         rec?.destroy(); rec = null
-        if (LocalStt.ready(this)) { startLocal(); return }
         val r = newRecognizer() ?: run { Orb.mode = OrbMode.IDLE; loop(5000); return }
         rec = r
         r.setRecognitionListener(object : RecognitionListener {
@@ -109,25 +108,6 @@ class ListenService : Service() {
             override fun onEvent(t: Int, p: Bundle?) {}
         })
         runCatching { r.startListening(intent(partial = !commandMode)) }.onFailure { loop(1500) }
-    }
-
-    /** Same loop as above, but the words come from the downloaded on-device model (works on phones with no speech service). */
-    private fun startLocal() {
-        if (LocalStt.active) { loop(300); return }
-        LocalStt.listen(this, maxSeconds = if (commandMode) 8 else 6, levelScale = if (commandMode) 1f else 0.25f,
-            onPartial = { p -> if (!commandMode && !stopped) checkWake(p, final = false) }) { r ->
-            if (stopped) return@listen
-            val t = r.getOrNull().orEmpty()
-            if (r.isFailure) {
-                errors++
-                if (r.exceptionOrNull()?.message?.contains("صلاحية") == true) { shutdown(); return@listen }
-                if (commandMode) { if (System.currentTimeMillis() < commandDeadline) loop(300) else endCommand() } else loop((600L * errors).coerceAtMost(8000L))
-                return@listen
-            }
-            errors = 0
-            if (commandMode) { if (t.isNotBlank() || System.currentTimeMillis() >= commandDeadline) finishCommand(t) else loop(80) }
-            else if (!checkWake(t, final = true)) { if (woke) { woke = false; Orb.mode = OrbMode.IDLE; Orb.idleSoon(this, 2500) }; loop(80) }
-        }
     }
 
     // ---- wake phrase -----------------------------------------------------------------------------------------
@@ -200,7 +180,7 @@ class ListenService : Service() {
     private fun shutdown() {
         stopped = true; instance = null
         main.removeCallbacksAndMessages(null)
-        runCatching { rec?.destroy() }; rec = null; LocalStt.cancel()
+        runCatching { rec?.destroy() }; rec = null
         runCatching { wake?.release() }; wake = null
         Prefs.putWakeOn(false); Orb.mode = OrbMode.IDLE; Orb.hide()
         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()

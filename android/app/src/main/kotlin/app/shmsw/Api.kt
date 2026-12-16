@@ -163,6 +163,12 @@ class Api(ctx: Context) {
         return (call("POST", "/functions/v1/shmsw-stt", token(), b, timeoutMs = 60_000) as JSONObject).optString("text")
     }
 
+    /** Text to speech through the server (admin model with slug "tts"). Returns the audio bytes (mp3). */
+    suspend fun speech(text: String): ByteArray {
+        val o = call("POST", "/functions/v1/shmsw-tts", token(), JSONObject().put("text", text.take(1000)), timeoutMs = 60_000) as JSONObject
+        return android.util.Base64.decode(o.getString("audio_b64"), android.util.Base64.DEFAULT)
+    }
+
     // ---------- plumbing ----------
     private suspend fun call(method: String, path: String, bearer: String?, body: JSONObject?, timeoutMs: Int = 20_000): Any =
         withContext(Dispatchers.IO) {

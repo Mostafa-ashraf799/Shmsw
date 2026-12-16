@@ -86,3 +86,37 @@ object VoiceCheck {
         else -> "none"
     }
 }
+
+/** Speech from the server (open-source or hosted TTS behind an OpenAI-compatible endpoint); used when the phone has no engine or the user chose it. */
+object CloudTts {
+    private var player: android.media.MediaPlayer? = null
+    @Volatile private var gen = 0
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    fun stop() { gen++; main.post { runCatching { player?.stop() }; runCatching { player?.release() }; player = null } }
+
+    fun speak(ctx: android.content.Context, text: String) {
+        val app = ctx.applicationContext; val my = ++gen
+        Speaker.cloudStarted()
+        Thread {
+            try {
+                val bytes = kotlinx.coroutines.runBlocking { Api(app).speech(text) }
+                if (my != gen) return@Thread
+                val f = java.io.File(app.cacheDir, "tts-$my.mp3").apply { writeBytes(bytes) }
+                main.post {
+                    if (my != gen) { f.delete(); return@post }
+                    runCatching { player?.release() }
+                    player = android.media.MediaPlayer().apply {
+                        setDataSource(f.absolutePath)
+                        setOnCompletionListener { f.delete(); Speaker.cloudFinished() }
+                        setOnErrorListener { _, _, _ -> f.delete(); Speaker.cloudFinished("تعذّر تشغيل الصوت القادم من الخادم"); true }
+                        setOnPreparedListener { start() }
+                        prepareAsync()
+                    }
+                }
+            } catch (e: Throwable) {
+                if (my == gen) main.post { Speaker.cloudFinished(e.message?.take(120) ?: "تعذّر النطق عبر الخادم") }
+            }
+        }.apply { name = "shmsw-cloud-tts"; isDaemon = true }.start()
+    }
+}

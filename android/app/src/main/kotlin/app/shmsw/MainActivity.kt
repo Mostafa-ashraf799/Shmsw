@@ -71,6 +71,8 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     if (vm.session == null) SignIn() else Home()
                     NeedDialog()
+                    VoiceHelpDialog(vm)
+                    TtsHelpDialog()
                 }
             }
         }
@@ -141,6 +143,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Home() {
         val ctx = LocalContext.current
+        // first launch: if the phone cannot recognise speech, offer the on-device model once instead of failing later
+        LaunchedEffect(Unit) { if (!Prefs.voiceAsked) { Prefs.putVoiceAsked(); if (!SpeechOptions.available(ctx)) vm.voiceHelp = true } }
         BackHandler(vm.screen != Screen.CHAT) {
             vm.go(when (vm.screen) { Screen.CAMERAS, Screen.REMINDERS, Screen.ROUTINES, Screen.MEMORY, Screen.LOG, Screen.INTEGRATIONS -> Screen.SETTINGS; Screen.QR -> Screen.INTEGRATIONS; else -> Screen.CHAT })
         }
@@ -188,7 +192,7 @@ class MainActivity : ComponentActivity() {
 
         val starters = Starters(
             photo = { ask = "photo" }, live = { ask = "camera" }, screen = { ask = "screen" },
-            voice = { if (vm.handsFree) { vm.handsFree = false; hf.stop() } else ask = "voice" },
+            voice = { if (vm.handsFree) { vm.handsFree = false; hf.stop() } else if (!SpeechOptions.available(ctx)) vm.voiceHelp = true else ask = "voice" },
         )
 
         val reduced = rememberReducedMotion()
@@ -570,11 +574,19 @@ class MainActivity : ComponentActivity() {
                             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
                         ),
                     )
+                    val dictHf = remember { HandsFree(ctx, { vm.draft = (vm.draft + " " + it).trim(); vm.setListening(false) }, { vm.setListening(false); vm.error = it }) }
+                    DisposableEffect(Unit) { onDispose { dictHf.destroy() } }
                     RoundBtn(46.dp, "إملاء بالصوت", MaterialTheme.colorScheme.surfaceVariant) {
+                        if (!SpeechOptions.available(ctx)) { vm.voiceHelp = true; return@RoundBtn }
+                        if (Prefs.sttCloud || !SpeechOptions.systemDictation(ctx)) {
+                            if (Needs.missing(ctx, Need.MIC)) { Needs.ask(ctx, Need.MIC); return@RoundBtn }
+                            if (dictHf.listening) { dictHf.stop(); vm.setListening(false) } else { vm.setListening(true); dictHf.listen() }
+                            return@RoundBtn
+                        }
                         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                             .putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدّث الآن")
-                        try { vm.setListening(true); dictate.launch(i) } catch (e: ActivityNotFoundException) { vm.setListening(false); vm.error = "لا يوجد تطبيق للتعرف على الصوت على هذا الهاتف" }
+                        try { vm.setListening(true); dictate.launch(i) } catch (e: ActivityNotFoundException) { vm.setListening(false); vm.voiceHelp = true }
                     }
                     Spacer(Modifier.width(6.dp))
                     val canSend = !vm.busy && (vm.draft.isNotBlank() || vm.attachment != null)

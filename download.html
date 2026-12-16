@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تحميل Shmsw Flash</title>
+<style>
+  :root{--navy:#0D1B45;--orange:#F47A20;--blue:#2B8BE0;--bg:#F4F2EE;--ink:#14213D;--mut:#5B6478}
+  @media (prefers-color-scheme:dark){:root{--bg:#0B1226;--ink:#EEF1F8;--mut:#9AA5BE}}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,"Segoe UI",Tahoma,sans-serif}
+  main{max-width:640px;margin:0 auto;padding:28px 16px 56px}
+  .logo{width:72px;height:72px;border-radius:20px;background:var(--navy);display:grid;place-items:center;margin:8px 0 16px}
+  .logo i{display:block;width:7px;border-radius:4px;background:#fff;margin:0 3px}
+  h1{margin:0 0 6px;font-size:28px}p.lead{margin:0 0 22px;color:var(--mut)}
+  .btn{display:block;text-align:center;background:var(--orange);color:#fff;text-decoration:none;font-weight:700;padding:16px;border-radius:16px;font-size:18px}
+  .small{color:var(--mut);font-size:14px;margin:8px 0 28px;text-align:center}
+  details{background:rgba(127,127,127,.1);border-radius:14px;padding:12px 16px;margin:10px 0}
+  summary{cursor:pointer;font-weight:700}
+  ol,ul{margin:10px 0 4px;padding-inline-start:22px}li{margin:4px 0}
+  .ok{display:none;background:rgba(43,139,224,.15);border-radius:14px;padding:12px 16px;margin:16px 0}
+</style>
+</head>
+<body>
+<main>
+  <div class="logo" aria-hidden="true"><span style="display:flex;align-items:center"><i style="height:20px;background:var(--blue)"></i><i style="height:40px"></i><i style="height:28px;background:var(--orange)"></i></span></div>
+  <h1>Shmsw Flash</h1>
+  <p class="lead">مساعدك الذكي على الهاتف. نزّل التطبيق وثبّته، وإن ظهرت لك مشكلة فالحل في الأسفل.</p>
+
+  <!-- Put the release link here, e.g. https://github.com/<user>/<repo>/releases/latest/download/shmsw.apk -->
+  <a class="btn" id="dl" href="shmsw.apk" download>تحميل التطبيق (APK)</a>
+  <p class="small" id="meta">يعمل على أندرويد 8 فما فوق</p>
+  <div class="ok" id="hint"></div>
+
+  <h2 style="font-size:20px">لو ظهرت «التطبيق غير مثبت» أو توقّف التثبيت</h2>
+  <details open><summary>١) اسمح بالتثبيت من هذا المصدر</summary>
+    <ol><li>عند أول تثبيت يطلب أندرويد «السماح بتثبيت التطبيقات غير المعروفة» لتطبيق المتصفح أو الملفات. فعّله ثم ارجع.</li></ol></details>
+  <details><summary>٢) هاتف سامسونج</summary>
+    <ol><li>الإعدادات ← الأمان والخصوصية ← <b>Auto Blocker</b> ← أوقفه مؤقتاً.</li><li>ثبّت التطبيق، ثم أعد تشغيله.</li></ol></details>
+  <details><summary>٣) Google Play Protect يوقف التثبيت</summary>
+    <ol><li>إن ظهرت «حظر Play Protect» اضغط <b>مزيد من التفاصيل ← التثبيت على أي حال</b>.</li><li>أو: متجر Play ← أيقونة حسابك ← Play Protect ← الإعدادات ← أوقف «فحص التطبيقات» مؤقتاً، ثم أعده بعد التثبيت.</li></ol></details>
+  <details><summary>٤) ريلمي / أوبو / فيفو / شاومي</summary>
+    <ol><li>أوقف «فحص الأمان عند التثبيت» أو «Install protection» من إعدادات الأمان.</li><li>افتح الملف من تطبيق «الملفات» بدل المتصفح.</li></ol></details>
+  <details><summary>٥) نسخة قديمة مثبّتة</summary>
+    <ol><li>إن كانت عندك نسخة سابقة من التطبيق، احذفها ثم ثبّت الجديدة (قد تكون موقّعة بمفتاح مختلف).</li><li>تأكد من وجود مساحة فارغة تكفي (٣٠٠MB على الأقل).</li></ol></details>
+  <details><summary>٦) الملف تالف</summary>
+    <ol><li>أعد التحميل على شبكة مستقرة، وتأكد أن حجم الملف يطابق المذكور في صفحة التحميل.</li></ol></details>
+  <details><summary>٧) لا يزال لا يعمل؟</summary>
+    <ul><li>اذكر موديل الهاتف ونسخة أندرويد ونص الرسالة بالضبط للمطوّر.</li></ul></details>
+</main>
+<script>
+  // Show a short hint matching the visitor's phone, so nobody has to dig through the list.
+  const ua = navigator.userAgent, h = document.getElementById('hint'); let t = '';
+  if (/SM-|Samsung/i.test(ua)) t = 'هاتف سامسونج: لو فشل التثبيت أوقف Auto Blocker مؤقتاً (الخطوة ٢).';
+  else if (/RMX|Realme|OPPO|CPH|vivo/i.test(ua)) t = 'هاتفك قد يفحص التطبيق عند التثبيت: أوقف «فحص الأمان» مؤقتاً إن فشل (الخطوة ٤).';
+  else if (/Android/i.test(ua) && !/Huawei|HUAWEI/i.test(ua)) t = 'لو ظهر حظر Play Protect فاختر «التثبيت على أي حال» (الخطوة ٣).';
+  if (t) { h.textContent = t; h.style.display = 'block'; }
+  if (!/Android/i.test(ua)) document.getElementById('meta').textContent = 'افتح هذه الصفحة من هاتف أندرويد لتحميل التطبيق.';
+</script>
+</body>
+</html>

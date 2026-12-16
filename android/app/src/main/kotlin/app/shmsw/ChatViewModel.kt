@@ -96,6 +96,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val items = mutableStateListOf<Item>()
     private var chatId = System.currentTimeMillis()
     var chatList by mutableStateOf<List<ChatRec>>(emptyList()); private set
+    var voiceHelp by mutableStateOf(false)
     var draft by mutableStateOf("")
     var attachment by mutableStateOf<Attachment?>(null); private set
     var pending by mutableStateOf<PendingSend?>(null); private set

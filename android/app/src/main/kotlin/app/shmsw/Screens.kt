@@ -339,8 +339,8 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
                 SliderRow("السرعة", Prefs.ttsRate, 0.5f..2f, String.format("%.1f×", Prefs.ttsRate)) { Prefs.putTtsRate(it) }
                 SliderRow("النبرة", Prefs.ttsPitch, 0.5f..2f, String.format("%.1f", Prefs.ttsPitch)) { Prefs.putTtsPitch(it) }
                 Picker("لغة التعرّف على الكلام", listOf("" to "لغة الهاتف", "ar-EG" to "مصري", "ar-SA" to "عربي", "en-US" to "English"), Prefs.sttLang) { Prefs.putSttLang(it) }
-                SwitchRow("تحويل الكلام إلى نص عبر الخادم", "للهواتف بلا خدمة تعرّف على الكلام (مثل هواوي بلا خدمات جوجل). يحتاج نموذج باسم stt في لوحة الأدمن.", Prefs.sttCloud, Prefs::putSttCloud)
-                LocalVoiceSettings(ctx)
+                SwitchRow("نموذج ذكاء اصطناعي للنطق (خيار ثانٍ)", "بديل عن محرك الهاتف. يحتاج نموذجاً باسم tts في لوحة الأدمن.", Prefs.ttsCloud, Prefs::putTtsCloud)
+                SwitchRow("نموذج ذكاء اصطناعي لتحويل الكلام (خيار ثانٍ)", "للهواتف بلا خدمة تعرّف على الكلام (مثل هواوي بلا خدمات جوجل). يحتاج نموذج باسم stt في لوحة الأدمن.", Prefs.sttCloud, Prefs::putSttCloud)
                 val recog = remember { VoiceCheck.recognizer(ctx) }
                 var heard by remember { mutableStateOf("") }
                 val tester = remember { HandsFree(ctx, { heard = "سمعتُ: $it" }, { heard = "⚠ $it" }) }
@@ -449,53 +449,5 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
                 LogoMark(30.dp); Spacer(Modifier.width(8.dp)); Hint("shmsw · from KMTAa")
             }
         }
-    }
-}
-
-
-/** On-device speech recognition: switch, installed/available models with download progress, and a custom link. */
-@Composable
-private fun LocalVoiceSettings(ctx: android.content.Context) {
-    val installed = remember(LocalModels.rev) { LocalModels.installed(ctx) }
-    var custom by remember { mutableStateOf("") }
-    var confirmDel by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.padding(vertical = 6.dp)) {
-        Text("التعرّف على الكلام على الجهاز (بدون إنترنت)", fontWeight = FontWeight.SemiBold)
-        Hint("نزّل نموذجاً مرة واحدة، وبعدها يُحوَّل صوتك إلى نص داخل هاتفك ولا يخرج منه. يعمل أيضاً مع كلمة التنبيه على الهواتف بلا خدمة صوتية.")
-        SwitchRow("استعمال النموذج المحلي", if (installed.isEmpty()) "نزّل نموذجاً أولاً" else "", Prefs.sttLocal && installed.isNotEmpty()) { Prefs.putSttLocal(it && installed.isNotEmpty()) }
-        installed.forEach { id ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(Prefs.sttLocalModel == id, { Prefs.putSttLocalModel(id); LocalStt.unload(); Prefs.putSttLocal(true) })
-                Column(Modifier.weight(1f)) { Text(LocalModels.titleOf(id)); Hint("${LocalModels.sizeMb(ctx, id)} MB على الهاتف") }
-                TextButton({ confirmDel = id }) { Text("حذف") }
-            }
-        }
-        Text("نماذج متاحة", Modifier.padding(top = 10.dp), fontWeight = FontWeight.Medium)
-        LocalModels.catalog.filter { it.id !in installed }.forEach { m ->
-            val pr = LocalModels.progress[m.id]
-            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(m.title); Hint("${m.mb} MB" + if (m.note.isNotEmpty()) " · ${m.note}" else "")
-                    if (pr != null) { if (pr < 0f) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp)) else LinearProgressIndicator({ pr }, Modifier.fillMaxWidth().padding(top = 4.dp)) }
-                }
-                if (pr == null) TextButton({ LocalModels.download(ctx, m.id, m.url) }) { Text("تنزيل") }
-                else TextButton({ LocalModels.cancelDownload(m.id) }) { Text("إلغاء") }
-            }
-        }
-        Text("رابط نموذج آخر", Modifier.padding(top = 10.dp), fontWeight = FontWeight.Medium)
-        Hint("ملف zip بصيغة Vosk من أي مصدر، مثل رابط resolve من Hugging Face. تأكد من مصدره قبل التنزيل.")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(custom, { custom = it.take(400) }, Modifier.weight(1f), placeholder = { Text("https://…/model.zip") }, singleLine = true)
-            TextButton({ val id = LocalModels.customId(custom); LocalModels.download(ctx, id, custom); custom = "" }, enabled = custom.startsWith("https://")) { Text("تنزيل") }
-        }
-        LocalModels.error?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
-    }
-    confirmDel?.let { id ->
-        AlertDialog(
-            onDismissRequest = { confirmDel = null },
-            title = { Text("حذف النموذج؟") }, text = { Text(LocalModels.titleOf(id)) },
-            confirmButton = { TextButton({ LocalModels.delete(ctx, id); confirmDel = null }) { Text("حذف") } },
-            dismissButton = { TextButton({ confirmDel = null }) { Text("إلغاء") } },
-        )
     }
 }

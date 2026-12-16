@@ -3174,7 +3174,7 @@ function openModelSheet(model, onSaved) {
   const err = h('div', { class: 'form-err', role: 'alert', hidden: true });
 
   const nameF = mk('name', 'الاسم الظاهر', h('input', { type: 'text', required: true, maxlength: 80, value: model?.display_name ?? '', placeholder: 'مثال: شمسو السريع' }), 'الاسم الذي يراه المستخدم في التطبيق.');
-  const slugF = mk('slug', 'المعرّف', h('input', { type: 'text', required: true, dir: 'ltr', pattern: '[a-z0-9][a-z0-9._-]{0,39}', maxlength: 40, value: model?.slug ?? '', placeholder: 'fast' }), 'حروف إنجليزية صغيرة وأرقام و - . _ . التطبيق يطلب النموذج بهذا المعرّف.');
+  const slugF = mk('slug', 'المعرّف', h('input', { type: 'text', required: true, dir: 'ltr', pattern: '[a-z0-9][a-z0-9._-]{0,39}', maxlength: 40, value: model?.slug ?? '', placeholder: 'fast' }), 'حروف إنجليزية صغيرة وأرقام و - . _ . التطبيق يطلب النموذج بهذا المعرّف. معرّفان محجوزان للصوت: stt (تحويل الكلام إلى نص، مثل Whisper) و tts (تحويل النص إلى كلام) — يُستعملان فقط عند غياب الخدمة على الهاتف، ويجب أن يكون المزود متوافقاً مع OpenAI، أو Google Cloud: لـ stt ضع العنوان https://speech.googleapis.com ولـ tts ضع https://texttospeech.googleapis.com مع مفتاح API من Google Cloud (للنطق اكتب في «معرّف النموذج» اسم الصوت مثل ar-XA-Wavenet-A).');
   const presetF = mk('presetWrap', 'المزوّد', f.preset);
   const baseF = mk('base', 'عنوان الـ API', h('input', { type: 'url', dir: 'ltr', value: model?.base_url ?? '', placeholder: 'https://api.openai.com/v1' }), '');
   const hintBase = baseF.querySelector('.hint');
