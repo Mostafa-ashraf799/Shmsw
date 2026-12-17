@@ -111,8 +111,7 @@ class Api(ctx: Context) {
 
     suspend fun quota(): Quota = parseQuota(call("POST", "/rest/v1/rpc/my_quota", token(), JSONObject()) as JSONObject)
 
-    /** Images are attached only to the newest user message; older ones are replaced by a short note. */
-    suspend fun chat(slug: String?, system: String, history: List<Msg>): Reply {
+    private fun messagesJson(system: String, history: List<Msg>): JSONArray {
         val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", system))
         history.forEachIndexed { i, m ->
             val o = JSONObject().put("role", m.role)
@@ -124,7 +123,12 @@ class Api(ctx: Context) {
             else o.put("content", m.content)
             msgs.put(o)
         }
-        val body = JSONObject().put("messages", msgs)
+        return msgs
+    }
+
+    /** Images are attached only to the newest user message; older ones are replaced by a short note. */
+    suspend fun chat(slug: String?, system: String, history: List<Msg>): Reply {
+        val body = JSONObject().put("messages", messagesJson(system, history))
         if (slug != null) body.put("model", slug)
         val j = call("POST", "/functions/v1/shmsw-gateway", token(), body, timeoutMs = 120_000) as JSONObject
         return Reply(
@@ -133,6 +137,49 @@ class Api(ctx: Context) {
             j.getJSONObject("usage").getLong("total_tokens"),
             j.optJSONObject("quota")?.let(::parseQuota),
         )
+    }
+
+    /**
+     * Same as [chat] but the reply arrives piece by piece (server-sent events): [onText] gets the whole text so far, on the main thread.
+     * Throws ApiException("stream_failed") when the stream breaks before finishing, so the caller can retry without streaming.
+     */
+    suspend fun chatStream(slug: String?, system: String, history: List<Msg>, onText: (String) -> Unit): Reply {
+        val body = JSONObject().put("messages", messagesJson(system, history)).put("stream", true)
+        if (slug != null) body.put("model", slug)
+        val bearer = token()
+        return withContext(Dispatchers.IO) {
+            val c = URL(base + "/functions/v1/shmsw-gateway").openConnection() as HttpURLConnection
+            val hook = coroutineContext[Job]?.invokeOnCompletion { if (it is CancellationException) c.disconnect() }
+            try {
+                c.requestMethod = "POST"; c.connectTimeout = 15_000; c.readTimeout = 120_000
+                c.setRequestProperty("apikey", key); c.setRequestProperty("Authorization", "Bearer $bearer")
+                c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("Accept", "text/event-stream")
+                c.doOutput = true; c.outputStream.use { it.write(body.toString().toByteArray()) }
+                if (c.responseCode !in 200..299) throw errorOf(c.responseCode, c.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty())
+                val sb = StringBuilder(); var last = 0L; var final: JSONObject? = null
+                c.inputStream.bufferedReader().use { r ->
+                    while (true) {
+                        val line = r.readLine() ?: break
+                        if (!line.startsWith("data:")) continue
+                        val ev = runCatching { JSONObject(line.substring(5).trim()) }.getOrNull() ?: continue
+                        when {
+                            ev.has("delta") -> {
+                                sb.append(ev.getString("delta"))
+                                val now = System.currentTimeMillis()
+                                if (now - last >= 45) { last = now; val s = sb.toString(); withContext(Dispatchers.Main) { onText(s) } }
+                            }
+                            ev.has("error") -> throw ApiException("stream_failed", ev.optJSONObject("error")?.optString("message").orEmpty())
+                            ev.optBoolean("done") -> final = ev
+                        }
+                    }
+                }
+                val f = final ?: throw ApiException("stream_failed", "انقطع الرد")
+                val s = sb.toString(); withContext(Dispatchers.Main) { onText(s) }
+                Reply(s, f.getJSONObject("model").getString("name"), f.getJSONObject("usage").getLong("total_tokens"), f.optJSONObject("quota")?.let(::parseQuota))
+            } catch (e: ApiException) { throw e
+            } catch (e: java.io.IOException) { throw ApiException("stream_failed", "انقطع الاتصال")
+            } finally { hook?.dispose(); c.disconnect() }
+        }
     }
 
     // ---------- integrations (levels 1 and 3) ----------

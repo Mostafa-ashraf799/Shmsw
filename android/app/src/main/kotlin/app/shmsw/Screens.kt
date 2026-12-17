@@ -274,10 +274,17 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
     }
     LaunchedEffect(Unit) { overlayOk = Assistant.canOverlay(ctx) }
     val engines = remember { Speaker.engines(ctx) }
+    var tab by remember { mutableIntStateOf(0) }
+    val tabs = listOf("حسابي", "الصوت", "الشعار", "الشكل", "المساعد", "الخصوصية")
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-        // quota card
         item {
+            ScrollableTabRow(tab, edgePadding = 0.dp, containerColor = Color.Transparent, divider = {}) {
+                tabs.forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t, fontSize = 14.sp, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal) }) }
+            }
+        }
+        // quota card
+        if (tab == 0) item {
             val q = vm.quota
             Surface(Modifier.fillMaxWidth().padding(top = 6.dp), shape = RoundedCornerShape(22.dp), color = cs.primaryContainer) {
                 Column(Modifier.padding(18.dp)) {
@@ -293,7 +300,7 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
         }
 
         // voice: wake word
-        item {
+        if (tab == 1) item {
             Group("الاستماع الدائم") {
                 SwitchRow("نداء «hi shmsw»", "يبقى يسمع حتى والتطبيق مغلق، ويظهر شعار يتفاعل مع صوتك. يظهر إشعار دائم عندما يكون مفعّلاً.", wake) { on ->
                     note = ""
@@ -311,7 +318,7 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
         }
 
         // floating logo
-        item {
+        if (tab == 2) item {
             Group("الشعار العائم") {
                 if (!overlayOk) {
                     Text("لإظهار الشعار فوق التطبيقات الأخرى يلزم السماح بالعرض فوق التطبيقات.", fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
@@ -332,19 +339,20 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
         }
 
         // voice engine
-        item {
+        if (tab == 1) item {
             Group("الصوت") {
                 SwitchRow("قراءة الردود بصوت عالٍ", "", vm.speakReplies, vm::setSpeak)
                 if (engines.isNotEmpty()) Picker("محرك النطق", listOf("" to "الافتراضي") + engines.map { it.first to it.second }, Prefs.ttsEngine) { Prefs.putTtsEngine(it); Speaker.stop() }
                 SliderRow("السرعة", Prefs.ttsRate, 0.5f..2f, String.format("%.1f×", Prefs.ttsRate)) { Prefs.putTtsRate(it) }
                 SliderRow("النبرة", Prefs.ttsPitch, 0.5f..2f, String.format("%.1f", Prefs.ttsPitch)) { Prefs.putTtsPitch(it) }
                 Picker("لغة التعرّف على الكلام", listOf("" to "لغة الهاتف", "ar-EG" to "مصري", "ar-SA" to "عربي", "en-US" to "English"), Prefs.sttLang) { Prefs.putSttLang(it) }
-                SwitchRow("نموذج ذكاء اصطناعي للنطق (خيار ثانٍ)", "بديل عن محرك الهاتف. يحتاج نموذجاً باسم tts في لوحة الأدمن.", Prefs.ttsCloud, Prefs::putTtsCloud)
-                SwitchRow("نموذج ذكاء اصطناعي لتحويل الكلام (خيار ثانٍ)", "للهواتف بلا خدمة تعرّف على الكلام (مثل هواوي بلا خدمات جوجل). يحتاج نموذج باسم stt في لوحة الأدمن.", Prefs.sttCloud, Prefs::putSttCloud)
+                Picker("مصدر الصوت", listOf("0" to "تلقائي: الخادم ثم النموذج المحلي ثم الهاتف", "1" to "الهاتف والنموذج المحلي فقط"), Prefs.voiceMode.toString()) { Prefs.putVoiceMode(it.toInt()) }
+                Hint("في الوضع التلقائي يبدأ الصوت من نماذج الخادم، ولو تعطّلت ينتقل التطبيق فوراً لبديلها دون أي رسالة.")
+                LocalVoiceSettings()
                 val recog = remember { VoiceCheck.recognizer(ctx) }
                 var heard by remember { mutableStateOf("") }
                 val tester = remember { HandsFree(ctx, { heard = "سمعتُ: $it" }, { heard = "⚠ $it" }) }
-                Hint("التعرّف على الكلام: " + when (recog) { "ondevice" -> "✓ على الجهاز"; "system" -> "✓ خدمة النظام"; else -> "✗ لا توجد خدمة في الهاتف" + (if (Prefs.sttCloud) "" else "، فعّل التحويل عبر الخادم") })
+                Hint("التعرّف على الكلام: " + when (recog) { "ondevice" -> "✓ على الجهاز"; "system" -> "✓ خدمة النظام"; else -> "✗ لا توجد خدمة في الهاتف" + (if (Prefs.voiceMode == 0 || LocalModels.usable(ctx)) "، لكن الخادم/النموذج المحلي يغطي" else "، فعّل الوضع التلقائي أو نزّل نموذجاً") })
                 Hint("النطق: ${engines.size} محرك" + (Speaker.problem?.let { " · ⚠ $it" } ?: ""))
                 Row {
                     TextButton({ Speaker.speak(ctx, "أهلاً، أنا شمسو. هذا صوتي بالإعدادات الحالية.") }) { Text("تجربة الصوت") }
@@ -358,7 +366,7 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
         }
 
         // look
-        item {
+        if (tab == 3) item {
             Group("الشكل") {
                 Picker("السمة", listOf("system" to "حسب الهاتف", "light" to "فاتح", "dark" to "داكن"), Prefs.theme) { Prefs.putTheme(it) }
                 Column(Modifier.padding(vertical = 8.dp)) {
@@ -379,7 +387,7 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
         }
 
         // assistant personality
-        item {
+        if (tab == 4) item {
             Group("أسلوب المساعد") {
                 Picker("طول الردود", listOf("short" to "قصير", "normal" to "عادي", "detailed" to "مفصّل"), Prefs.replyLength) { Prefs.putReplyLength(it) }
                 var nm by remember { mutableStateOf(Prefs.callName) }
@@ -390,7 +398,7 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
         }
 
         // approvals
-        item {
+        if (tab == 4) item {
             var askAll by remember { mutableStateOf(false) }
             Group("الموافقة على خطوات المساعد") {
                 Picker("عند تنفيذ المساعد لخطوة", listOf(0 to "اسألني في كل مرة", 1 to "وافق تلقائياً على الخطوات العادية", 2 to "وافق تلقائياً على كل شيء"), Prefs.approveMode) { if (it == 2) askAll = true else Prefs.putApproveMode(it) }
@@ -411,7 +419,7 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
         }
 
         // privacy
-        item {
+        if (tab == 5) item {
             Group("الخصوصية") {
                 SwitchRow("إرسال الذاكرة المحلية مع كل طلب", "مغلق افتراضياً. عند تفعيله يُطلب تأكيد كل إرسال.", vm.shareMemory, vm::updateShareMemory)
                 SwitchRow("ساعات الهدوء (10م – 7ص)", "لا تظهر إشعارات التذكير خلالها.", vm.quietOn, vm::setQuiet)
@@ -420,7 +428,7 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
         }
 
         // places
-        item {
+        if (tab == 0) item {
             Group("المزيد") {
                 NavRow("التكاملات والتحكم بالتطبيقات", "أنت من يربط ويفصل ويسمح") { vm.go(Screen.INTEGRATIONS) }
                 HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))
@@ -438,7 +446,7 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
             }
         }
 
-        item {
+        if (tab == 0) item {
             Spacer(Modifier.height(18.dp))
             Text("ما يعرفه shmsw الآن", fontWeight = FontWeight.SemiBold)
             vm.twinSummary().forEach { Hint("• $it") }

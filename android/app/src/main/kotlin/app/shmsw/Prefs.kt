@@ -31,9 +31,9 @@ object Prefs {
     var sttLang by mutableStateOf(""); private set              // "" = phone language
     var wakePhrases by mutableStateOf("hi shmsw, hey shmsw, هاي شمسو, يا شمسو"); private set
     var voiceInApp by mutableStateOf(true); private set         // wake-word commands run in the app (full tools) instead of a quick answer
-    var ttsCloud by mutableStateOf(false); private set          // speak through the server when the phone has no speech engine
+    var voiceMode by mutableStateOf(0); private set             // 0 automatic: server voice first, then local model, then the phone; 1 phone / local model only
+    var localModel by mutableStateOf(""); private set           // id of the downloaded speech-to-text model in use ("" = none)
     var voiceAsked by mutableStateOf(true); private set         // the first-run voice set-up prompt was already shown
-    var sttCloud by mutableStateOf(false); private set          // always transcribe through the server instead of the phone recognizer
     var approveMode by mutableStateOf(0); private set            // 0 ask every step, 1 auto-approve ordinary steps, 2 auto-approve everything except risky steps driven by outside content
     var wakeOn by mutableStateOf(false); private set            // the listening service is meant to be running
 
@@ -58,7 +58,7 @@ object Prefs {
         replyLength = p.getString("reply_length", "normal") ?: "normal"; callName = p.getString("call_name", "") ?: ""; persona = p.getString("persona", "") ?: ""
         ttsEngine = p.getString("tts_engine", "") ?: ""; ttsRate = p.getFloat("tts_rate", 1f); ttsPitch = p.getFloat("tts_pitch", 1f)
         sttLang = p.getString("stt_lang", "") ?: ""; wakePhrases = p.getString("wake_phrases", wakePhrases) ?: wakePhrases
-        voiceInApp = p.getBoolean("voice_in_app", true); sttCloud = p.getBoolean("stt_cloud", false); ttsCloud = p.getBoolean("tts_cloud", false); voiceAsked = p.getBoolean("voice_asked", false); approveMode = p.getInt("approve_mode", 0); wakeOn = p.getBoolean("wake_on", false)
+        voiceInApp = p.getBoolean("voice_in_app", true); voiceMode = p.getInt("voice_mode", 0); localModel = p.getString("local_model", "") ?: ""; voiceAsked = p.getBoolean("voice_asked", false); approveMode = p.getInt("approve_mode", 0); wakeOn = p.getBoolean("wake_on", false)
         orbSize = p.getInt("orb_size", 64); orbOpacity = p.getFloat("orb_opacity", 1f); orbAlways = p.getBoolean("orb_always", false)
         orbOnShare = p.getBoolean("orb_on_share", true); orbX = p.getInt("orb_x", -1); orbY = p.getInt("orb_y", -1)
         integOff = p.getStringSet("integ_off", emptySet()) ?: emptySet(); cloudWriteOn = p.getStringSet("cloud_write", emptySet()) ?: emptySet()
@@ -81,9 +81,9 @@ object Prefs {
     fun putWakePhrases(v: String) { wakePhrases = v.take(200); put { putString("wake_phrases", wakePhrases) } }
     fun putVoiceInApp(v: Boolean) { voiceInApp = v; put { putBoolean("voice_in_app", v) } }
     fun putApproveMode(v: Int) { approveMode = v.coerceIn(0, 2); put { putInt("approve_mode", approveMode) } }
-    fun putTtsCloud(v: Boolean) { ttsCloud = v; put { putBoolean("tts_cloud", v) } }
+    fun putVoiceMode(v: Int) { voiceMode = v.coerceIn(0, 1); put { putInt("voice_mode", voiceMode) } }
+    fun putLocalModel(v: String) { localModel = v; put { putString("local_model", v) } }
     fun putVoiceAsked() { voiceAsked = true; put { putBoolean("voice_asked", true) } }
-    fun putSttCloud(v: Boolean) { sttCloud = v; put { putBoolean("stt_cloud", v) } }
     fun putWakeOn(v: Boolean) { wakeOn = v; put { putBoolean("wake_on", v) } }
     fun putOrbSize(v: Int) { orbSize = v.coerceIn(44, 120); put { putInt("orb_size", orbSize) } }
     fun putOrbOpacity(v: Float) { orbOpacity = v.coerceIn(0.35f, 1f); put { putFloat("orb_opacity", orbOpacity) } }

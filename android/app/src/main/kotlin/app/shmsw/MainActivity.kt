@@ -144,6 +144,14 @@ class MainActivity : ComponentActivity() {
     private fun Home() {
         val ctx = LocalContext.current
         // first launch: if the phone cannot recognise speech, offer the on-device model once instead of failing later
+        // notifications are switched on automatically: ask for the permission at launch; if it was refused for good, explain how to enable it
+        val notifAsk = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok -> if (!ok) Needs.ask(ctx, Need.NOTIFICATIONS) }
+        LaunchedEffect(Unit) {
+            if (Needs.missing(ctx, Need.NOTIFICATIONS)) {
+                if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) notifAsk.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else Needs.ask(ctx, Need.NOTIFICATIONS)
+            }
+        }
         LaunchedEffect(Unit) { if (!Prefs.voiceAsked) { Prefs.putVoiceAsked(); if (!SpeechOptions.available(ctx)) vm.voiceHelp = true } }
         BackHandler(vm.screen != Screen.CHAT) {
             vm.go(when (vm.screen) { Screen.CAMERAS, Screen.REMINDERS, Screen.ROUTINES, Screen.MEMORY, Screen.LOG, Screen.INTEGRATIONS -> Screen.SETTINGS; Screen.QR -> Screen.INTEGRATIONS; else -> Screen.CHAT })
@@ -578,7 +586,7 @@ class MainActivity : ComponentActivity() {
                     DisposableEffect(Unit) { onDispose { dictHf.destroy() } }
                     RoundBtn(46.dp, "إملاء بالصوت", MaterialTheme.colorScheme.surfaceVariant) {
                         if (!SpeechOptions.available(ctx)) { vm.voiceHelp = true; return@RoundBtn }
-                        if (Prefs.sttCloud || !SpeechOptions.systemDictation(ctx)) {
+                        if (VoiceRoute.sttCloud(ctx) || LocalModels.usable(ctx) || !SpeechOptions.systemDictation(ctx)) {
                             if (Needs.missing(ctx, Need.MIC)) { Needs.ask(ctx, Need.MIC); return@RoundBtn }
                             if (dictHf.listening) { dictHf.stop(); vm.setListening(false) } else { vm.setListening(true); dictHf.listen() }
                             return@RoundBtn

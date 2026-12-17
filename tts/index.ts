@@ -39,6 +39,9 @@ Deno.serve(async (req) => {
   // Google Cloud Text-to-Speech when the base URL is texttospeech.googleapis.com (the model id is the voice, e.g. ar-XA-Wavenet-A);
   // otherwise an OpenAI-compatible /audio/speech server.
   const google = /(^|\.)googleapis\.com$/i.test(new URL(base).hostname);
+  // model id may carry a voice after "|" (e.g. "openai/gpt-4o-mini-tts|alloy"); OpenRouter voices are provider-specific, so none is sent unless given
+  const [mid, mvoice] = String(m.model_id).split("|");
+  const openrouter = new URL(base).hostname === "openrouter.ai";
   let res: Response;
   try {
     if (google) {
@@ -47,7 +50,7 @@ Deno.serve(async (req) => {
         body: JSON.stringify({ input: { text }, voice: { languageCode: vname.split("-").slice(0, 2).join("-"), name: vname }, audioConfig: { audioEncoding: "MP3" } }), signal: AbortSignal.timeout(60_000) });
     } else {
       res = await fetch(`${base}/audio/speech`, { method: "POST", headers: { Authorization: `Bearer ${m.api_key}`, "content-type": "application/json" },
-        body: JSON.stringify({ model: m.model_id, input: text, voice, response_format: "mp3" }), signal: AbortSignal.timeout(60_000) });
+        body: JSON.stringify({ model: mid, input: text, response_format: "mp3", ...(mvoice ? { voice: mvoice } : openrouter ? {} : { voice }) }), signal: AbortSignal.timeout(60_000) });
     }
   } catch { await log({ status: "error", error: "network" }); return fail(502, "provider_unreachable", "تعذّر الوصول إلى مزود النطق"); }
   if (!res.ok) { await res.body?.cancel(); await log({ status: "error", error: `HTTP ${res.status}` }); return fail(502, "provider_error", "مزود النطق رجّع خطأ"); }

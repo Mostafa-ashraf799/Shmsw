@@ -2692,6 +2692,7 @@ function svg(tag, attrs, ...kids) {
 
 const ICONS = {
   pulse: 'M3 12h3l3-8 4 16 3-8h5',
+  mic: 'M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z M19 11a7 7 0 0 1-14 0 M12 18v4 M8 22h8',
   cube: 'M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10',
   users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M22 21v-2a4 4 0 0 0-3-3.9 M16 3.1a4 4 0 0 1 0 7.8',
   sliders: 'M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6',
@@ -2930,6 +2931,7 @@ async function signOut() {
 const ROUTES = {
   overview: { title: 'نظرة عامة', icon: 'pulse', render: pageOverview },
   models: { title: 'النماذج', icon: 'cube', render: pageModels, admin: true },
+  voice: { title: 'الصوت', icon: 'mic', render: pageVoice, admin: true },
   users: { title: 'المستخدمون', icon: 'users', render: pageUsers },
   plans: { title: 'الخطط', icon: 'sliders', render: pagePlans, admin: true },
   search: { title: 'البحث في الإنترنت', icon: 'search', render: pageSearch, admin: true },
@@ -3128,9 +3130,10 @@ function presetOf(m) {
 const providerLabel = (m) => presetById(presetOf(m)).label;
 
 async function pageModels(view, alive) {
-  const { data, error } = await sb.from('ai_models').select(MODEL_COLS).order('sort_order').order('created_at');
+  const { data: all, error } = await sb.from('ai_models').select(MODEL_COLS).order('sort_order').order('created_at');
   if (!alive()) return;
   if (error) throw error;
+  const data = all.filter((m) => m.slug !== 'stt' && m.slug !== 'tts');   // voice models live on the «الصوت» page
   const reload = () => navigate();
   const add = h('button', { class: 'btn primary', type: 'button', onclick: () => openModelSheet(null, reload) }, icon('plus'), 'إضافة نموذج');
 
@@ -3160,6 +3163,115 @@ async function pageModels(view, alive) {
   view.replaceChildren(
     pageHead('النماذج', 'النماذج التي يراها المستخدمون في التطبيق. الاسم الظاهر والمعرّف من اختيارك، ومفتاح الـ API لا يغادر الخادم.', add),
     h('div', { class: 'surface' }, body));
+}
+
+/* ------------------------------------------------------------------ voice models (stt / tts) */
+const VOICE_KINDS = {
+  stt: {
+    title: 'تحويل الكلام إلى نص (STT)', slug: 'stt', name: 'تحويل الكلام',
+    sub: 'يُستعمل أولاً في الأوامر الصوتية والإملاء. لو لم يُضبط أو تعطّل ينتقل التطبيق تلقائياً للنموذج المحلي ثم محرك الهاتف دون أن يلاحظ المستخدم.',
+    presets: [
+      { id: 'google', label: 'Google Cloud Speech-to-Text', base: 'https://speech.googleapis.com', model: 'default', modelHint: 'يُتجاهل مع جوجل، اتركه default. اللغة تأتي من إعداد المستخدم.' },
+      { id: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', model: 'openai/whisper-large-v3', modelHint: 'أي نموذج تحويل كلام من قائمة OpenRouter، مثل openai/whisper-large-v3 أو openai/gpt-4o-transcribe.' },
+      { id: 'groq', label: 'Groq (Whisper سريع)', base: 'https://api.groq.com/openai/v1', model: 'whisper-large-v3-turbo', modelHint: '' },
+      { id: 'openai', label: 'OpenAI Whisper', base: 'https://api.openai.com/v1', model: 'whisper-1', modelHint: '' },
+      { id: 'custom', label: 'خادم خاص (متوافق مع OpenAI)', base: '', model: '', modelHint: 'مثل faster-whisper-server أو أي خادم يدعم /audio/transcriptions.' },
+    ],
+  },
+  tts: {
+    title: 'تحويل النص إلى كلام (TTS)', slug: 'tts', name: 'نطق',
+    sub: 'يُستعمل أولاً لقراءة الردود. لو تعطّل يتحول التطبيق فوراً لمحرك النطق في الهاتف.',
+    presets: [
+      { id: 'google', label: 'Google Cloud Text-to-Speech', base: 'https://texttospeech.googleapis.com', model: 'ar-XA-Wavenet-A', modelHint: 'اسم الصوت، مثل ar-XA-Wavenet-A أو ar-XA-Wavenet-B.' },
+      { id: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', model: 'mistralai/voxtral-mini-tts-2603', modelHint: 'نموذج النطق من OpenRouter. لتحديد صوت اكتبه بعد | مثل: openai/gpt-4o-mini-tts|alloy (أصوات كل مزود مختلفة؛ بدونه يختار المزود الافتراضي).' },
+      { id: 'openai', label: 'OpenAI TTS', base: 'https://api.openai.com/v1', model: 'tts-1', modelHint: '' },
+      { id: 'custom', label: 'خادم خاص (متوافق مع OpenAI)', base: '', model: '', modelHint: 'مثل Piper أو Kokoro أو openedai-speech على /audio/speech.' },
+    ],
+  },
+};
+
+async function pageVoice(view, alive) {
+  const { data, error } = await sb.from('ai_models').select(MODEL_COLS).in('slug', ['stt', 'tts']);
+  if (!alive()) return;
+  if (error) throw error;
+  const reload = () => navigate();
+  const cards = ['stt', 'tts'].map((k) => voiceCard(k, (data || []).find((m) => m.slug === k), reload));
+  view.replaceChildren(
+    pageHead('الصوت', 'مفاتيح ونماذج الصوت. السحابة هي الخيار الأساسي، والتطبيق يتحول وحده للمكتبات (النموذج المحلي ثم محرك الهاتف) عند أي مشكلة.'),
+    h('div', { class: 'notice' }, 'مفاتيح الـ API تُحفظ مشفّرة على الخادم ولا تصل للمتصفح ولا للتطبيق. استهلاك الصوت يظهر في السجل بأرقام فقط.'),
+    ...cards);
+}
+
+function voiceCard(kind, model, reload) {
+  const K = VOICE_KINDS[kind];
+  const cur = model ? (K.presets.find((p) => p.base && (model.base_url || '').replace(/\/+$/, '') === p.base) || K.presets[K.presets.length - 1]) : K.presets[0];
+  const preset = h('select', { 'aria-label': 'المزوّد' }, K.presets.map((p) => h('option', { value: p.id }, p.label)));
+  preset.value = cur.id;
+  const base = h('input', { type: 'url', dir: 'ltr', value: model?.base_url ?? cur.base, placeholder: 'https://…' });
+  const mid = h('input', { type: 'text', dir: 'ltr', required: true, value: model?.model_id ?? cur.model });
+  const key = secretInput({ required: !model, placeholder: model ? `••••${model.key_hint || ''}` : 'API key' });
+  const active = h('input', { type: 'checkbox', checked: model ? model.is_active : true });
+  const err = h('div', { class: 'form-err', role: 'alert', hidden: true });
+  const modelHint = h('div', { class: 'hint' }, cur.modelHint);
+  const fld = (label, el, hint) => h('div', { class: 'field' }, h('label', null, label), el, hint);
+  let lastBase = base.value;
+  preset.addEventListener('change', () => {
+    const p = K.presets.find((x) => x.id === preset.value);
+    if (!base.value.trim() || base.value.trim() === lastBase) base.value = p.base;
+    lastBase = p.base;
+    if (p.model) mid.value = p.model;
+    modelHint.textContent = p.modelHint;
+  });
+  const save = h('button', { class: 'btn primary', type: 'submit' }, model ? 'حفظ' : 'إضافة');
+  const status = model
+    ? h('span', { class: 'badge ' + (model.is_active ? 'ok' : '') }, model.is_active ? 'يعمل (سحابة أساسية)' : 'متوقف (الاحتياط فقط)')
+    : h('span', { class: 'badge' }, 'غير مضبوط: التطبيق يستعمل الاحتياط');
+  const form = h('form', { class: 'surface surface-pad', style: 'margin-top:14px' },
+    h('div', { class: 'sec-head' }, h('h2', null, K.title), status),
+    h('p', { class: 'hint' }, K.sub),
+    h('div', { class: 'grid2' }, fld('المزوّد', preset), fld('عنوان الـ API', base)),
+    h('div', { class: 'grid2' }, fld(kind === 'tts' ? 'اسم الصوت / النموذج' : 'اسم النموذج', mid, modelHint), fld(model ? 'مفتاح الـ API (فارغ = إبقاء الحالي)' : 'مفتاح الـ API', key)),
+    h('label', { class: 'check' }, active, 'مفعّل'),
+    err,
+    h('div', { class: 'row', style: 'gap:8px;margin-top:10px' }, save,
+      kind === 'tts' && model && h('button', { class: 'btn', type: 'button', onclick: () => testTts() }, icon('play'), 'جرّب الصوت'),
+      model && h('button', { class: 'btn danger', type: 'button', onclick: async () => {
+        if (!(await confirmBox({ title: `حذف نموذج ${K.name}؟`, body: 'سيعتمد التطبيق على الاحتياط (النموذج المحلي أو محرك الهاتف).', confirm: 'حذف', danger: true }))) return;
+        const { error: e } = await sb.rpc('admin_delete_model', { p_id: model.id });
+        if (e) return toast(errMsg(e), true);
+        toast('تم الحذف'); reload();
+      } }, icon('trash'), 'حذف')));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault(); err.hidden = true;
+    const p = K.presets.find((x) => x.id === preset.value);
+    if (!base.value.trim() && p.id !== 'custom') base.value = p.base;
+    if (!base.value.trim()) { err.textContent = 'اكتب عنوان الـ API'; err.hidden = false; return; }
+    save.disabled = true;
+    const { error: er } = await sb.rpc('admin_upsert_model', {
+      p_id: model?.id ?? null, p_display_name: model?.display_name ?? K.name, p_slug: K.slug, p_provider_type: 'openai_compatible',
+      p_base_url: base.value.trim(), p_model_id: mid.value.trim(), p_api_key: key.value || null,
+      p_supports_vision: false, p_max_output_tokens: model?.max_output_tokens ?? 1024,
+      p_input_price: model?.input_price_per_1m ?? 0, p_output_price: model?.output_price_per_1m ?? 0,
+      p_is_active: active.checked, p_is_default: false, p_sort_order: model?.sort_order ?? 900,
+    });
+    save.disabled = false;
+    if (er) { err.textContent = errMsg(er); err.hidden = false; return; }
+    toast('تم الحفظ'); reload();
+  });
+  return form;
+}
+
+async function testTts() {
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    const res = await fetch(`${cfg.supabaseUrl}/functions/v1/shmsw-tts`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session.access_token}`, apikey: cfg.supabaseKey },
+      body: JSON.stringify({ text: 'أهلاً، أنا شمسو. هذا اختبار الصوت.' }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) return toast(j?.error?.message || `خطأ ${res.status}`, true);
+    new Audio('data:audio/mpeg;base64,' + j.audio_b64).play().catch(() => toast('تعذّر تشغيل الصوت في المتصفح', true));
+  } catch (e) { toast(errMsg(e), true); }
 }
 
 function openModelSheet(model, onSaved) {

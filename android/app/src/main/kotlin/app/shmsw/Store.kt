@@ -75,6 +75,30 @@ class LocalStore(private val ctx: Context) {
     @Synchronized fun deleteMemory(id: Long) =
         writeList("memory.bin", memory().filter { it.id != id }.map { JSONObject().put("id", it.id).put("text", it.text) })
 
+    // ---- long-term memory: when it grows, only the relevant items (plus the newest) go to the model ----
+    private fun words(t: String): Set<String> = t.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).map { it.removePrefix("ال") }.filter { it.length >= 2 }.toSet()
+    private fun overlap(a: Set<String>, b: Set<String>): Int = a.count { w -> w in b || (w.length >= 4 && b.any { x -> x.length >= 4 && (x.startsWith(w) || w.startsWith(x)) }) }
+
+    @Synchronized fun relevantMemory(query: String, max: Int = 25): List<MemoryItem> {
+        val all = memory(); if (all.size <= max) return all
+        val q = words(query)
+        val hits = all.map { it to overlap(words(it.text), q) }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
+        return (hits.take(max - 10) + all.takeLast(10)).distinct().take(max)
+    }
+
+    // ---- historical memory: search what was said in earlier chats (visible messages only, never tool results) ----
+    data class HistoryHit(val chat: String, val time: Long, val who: String, val text: String)
+    @Synchronized fun searchHistory(query: String, skipChat: Long = -1, limit: Int = 6): List<HistoryHit> {
+        val q = words(query); if (q.isEmpty()) return emptyList()
+        val hits = mutableListOf<Pair<Int, HistoryHit>>()
+        chats().filter { it.id != skipChat }.forEach { c ->
+            c.msgs.filter { !it.hidden && !it.text.startsWith("🔊 ") && !it.text.startsWith("💬 ") }.forEach { m ->
+                val sc = overlap(q, words(m.text)); if (sc > 0) hits += sc to HistoryHit(c.title, c.updated, if (m.role == "user") "المستخدم" else "المساعد", m.text.take(240))
+            }
+        }
+        return hits.sortedWith(compareByDescending<Pair<Int, HistoryHit>> { it.first }.thenByDescending { it.second.time }).take(limit).map { it.second }
+    }
+
     // ---- external cameras (blueprint §6.2) ----
     @Synchronized fun cameras(): List<ExtCamera> = readList("cams.bin") {
         ExtCamera(it.getLong("id"), it.getString("name"), it.getString("url"), it.optString("u"), it.optString("p"), it.optLong("ok"))

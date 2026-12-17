@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildRequest,
+  enableStreaming,
+  streamDelta,
+  type StreamAcc,
   estimateCost,
   estimateInputTokens,
   hasImages,
@@ -135,4 +138,30 @@ test("sanitizeError strips keys", () => {
 test("estimateCost", () => {
   assert.equal(estimateCost(1_000_000, 500_000, 2, 10), 7);
   assert.equal(estimateCost(0, 0, 2, 10), 0);
+});
+
+test("streaming: request flags and delta parsing per provider", () => {
+  const oa: ModelConfig = { provider_type: "openai_compatible", base_url: "https://api.groq.com/openai/v1", ...base };
+  const r = enableStreaming(oa, buildRequest(oa, msgs, { max_tokens: 10 }));
+  assert.equal((r.body as any).stream, true);
+  assert.equal((r.body as any).stream_options, undefined);
+  const acc: StreamAcc = { input: null, output: null, finish: null, text: "" };
+  assert.equal(streamDelta("openai_compatible", { choices: [{ delta: { content: "مر" } }] }, acc), "مر");
+  streamDelta("openai_compatible", { choices: [{ delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 2 } }, acc);
+  assert.deepEqual([acc.input, acc.output, acc.finish], [5, 2, "stop"]);
+
+  const an: ModelConfig = { provider_type: "anthropic", base_url: null, ...base };
+  assert.equal((enableStreaming(an, buildRequest(an, msgs, { max_tokens: 10 })).body as any).stream, true);
+  const a2: StreamAcc = { input: null, output: null, finish: null, text: "" };
+  streamDelta("anthropic", { type: "message_start", message: { usage: { input_tokens: 7 } } }, a2);
+  assert.equal(streamDelta("anthropic", { type: "content_block_delta", delta: { type: "text_delta", text: "hi" } }, a2), "hi");
+  streamDelta("anthropic", { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 3 } }, a2);
+  assert.deepEqual([a2.input, a2.output, a2.finish], [7, 3, "end_turn"]);
+
+  const ge: ModelConfig = { provider_type: "gemini", base_url: null, ...base };
+  const g = enableStreaming(ge, buildRequest(ge, msgs, { max_tokens: 10 }));
+  assert.match(g.url, /:streamGenerateContent\?alt=sse$/);
+  const a3: StreamAcc = { input: null, output: null, finish: null, text: "" };
+  assert.equal(streamDelta("gemini", { candidates: [{ content: { parts: [{ text: "ok" }, { text: "no", thought: true }] } }], usageMetadata: { promptTokenCount: 4, totalTokenCount: 9 } }, a3), "ok");
+  assert.deepEqual([a3.input, a3.output], [4, 5]);
 });

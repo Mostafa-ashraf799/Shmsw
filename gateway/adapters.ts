@@ -220,6 +220,59 @@ export function parseResponse(type: ModelConfig["provider_type"], json: any): Pr
   }
 }
 
+/** Same request, asked to stream (server-sent events). */
+export function enableStreaming(model: ModelConfig, pr: ProviderRequest): ProviderRequest {
+  const body = { ...(pr.body as Record<string, unknown>) };
+  let url = pr.url;
+  switch (model.provider_type) {
+    case "openai_compatible":
+      body.stream = true;
+      if (/^https:\/\/api\.openai\.com(\/|$)/i.test(url)) body.stream_options = { include_usage: true };
+      break;
+    case "anthropic":
+      body.stream = true;
+      break;
+    case "gemini":
+      url = url.replace(":generateContent", ":streamGenerateContent") + "?alt=sse";
+      break;
+  }
+  return { ...pr, url, body };
+}
+
+export type StreamAcc = { input: number | null; output: number | null; finish: string | null; text: string };
+
+/** One parsed SSE event from the provider -> the new text it carries (also updates usage and finish reason in [acc]). */
+export function streamDelta(type: ModelConfig["provider_type"], ev: any, acc: StreamAcc): string {
+  switch (type) {
+    case "openai_compatible": {
+      const ch = ev?.choices?.[0];
+      if (ch?.finish_reason) acc.finish = ch.finish_reason;
+      if (ev?.usage) { acc.input = num(ev.usage.prompt_tokens); acc.output = num(ev.usage.completion_tokens); }
+      const d = ch?.delta?.content;
+      return typeof d === "string" ? d : "";
+    }
+    case "anthropic": {
+      if (ev?.type === "message_start") acc.input = num(ev.message?.usage?.input_tokens);
+      if (ev?.type === "message_delta") { acc.output = num(ev.usage?.output_tokens); acc.finish = ev.delta?.stop_reason ?? acc.finish; }
+      if (ev?.type === "content_block_delta" && ev.delta?.type === "text_delta") return ev.delta.text ?? "";
+      return "";
+    }
+    case "gemini": {
+      const cand = ev?.candidates?.[0];
+      if (cand?.finishReason) acc.finish = cand.finishReason;
+      const u = ev?.usageMetadata;
+      if (u) {
+        const prompt = num(u.promptTokenCount), total = num(u.totalTokenCount);
+        acc.input = prompt;
+        acc.output = total !== null && prompt !== null ? Math.max(0, total - prompt) : num(u.candidatesTokenCount);
+      }
+      return Array.isArray(cand?.content?.parts)
+        ? cand.content.parts.filter((p: any) => typeof p?.text === "string" && !p?.thought).map((p: any) => p.text).join("")
+        : "";
+    }
+  }
+}
+
 /** Remove anything that looks like a credential from a provider error before it is stored or shown. */
 export function sanitizeError(raw: string, apiKey: string): string {
   let s = raw.slice(0, 600);

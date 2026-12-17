@@ -58,4 +58,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")        // runtime of the optional local speech model
+    implementation("com.alphacephei:vosk-android:0.3.47")
 }

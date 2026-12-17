@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.sp
 object SpeechOptions {
     fun systemDictation(ctx: Context) =
         SpeechRecognizer.isRecognitionAvailable(ctx) || Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(ctx.packageManager) != null
-    fun available(ctx: Context) = Prefs.sttCloud || systemDictation(ctx)
+    fun available(ctx: Context) = Prefs.voiceMode == 0 || LocalModels.usable(ctx) || systemDictation(ctx)
 }
 
 /** Shown instead of a dead-end error when the phone has no speech recogniser: says what to do. */
@@ -43,8 +43,8 @@ fun VoiceHelpDialog(vm: ChatViewModel) {
                 Text("١) ثبّت خدمة الكلام من جوجل (أو أي خدمة تعرّف صوتي يوفّرها هاتفك)، ثم ارجع.", fontSize = 14.sp)
                 OutlinedButton({ open("market://details?id=com.google.android.googlequicksearchbox"); vm.voiceHelp = false }, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("فتح تطبيق Google في المتجر") }
                 Spacer(Modifier.height(10.dp))
-                Text("٢) أو استعمل نموذج ذكاء اصطناعي عبر الخادم لتحويل صوتك (يحتاج إنترنت، ويضيفه المشرف باسم stt).", fontSize = 14.sp)
-                OutlinedButton({ Prefs.putSttCloud(true); vm.voiceHelp = false }, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("استعمال نموذج الذكاء الاصطناعي") }
+                Text("٢) أو فعّل الوضع التلقائي: يحوّل التطبيق صوتك عبر الخادم (يحتاج إنترنت، ويضيفه المشرف باسم stt). وفي الإعدادات › الصوت تقدر تنزّل نموذجاً يعمل بدون إنترنت.", fontSize = 14.sp)
+                OutlinedButton({ Prefs.putVoiceMode(0); vm.voiceHelp = false }, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("تفعيل الوضع التلقائي") }
                 Spacer(Modifier.height(10.dp))
                 Text("وتقدر دائماً تكتب رسالتك.", fontSize = 14.sp)
             }
@@ -69,8 +69,8 @@ fun TtsHelpDialog() {
                 Text("١) ثبّت محرك النطق الذي يوفّره هاتفك:", fontSize = 14.sp)
                 OutlinedButton({ open("market://details?id=com.google.android.tts"); Speaker.noEngine = false }, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("خدمات الكلام من جوجل") }
                 Spacer(Modifier.height(10.dp))
-                Text("٢) أو استعمل نموذج ذكاء اصطناعي عبر الخادم (يحتاج إنترنت، ويضيفه المشرف باسم tts).", fontSize = 14.sp)
-                Button({ Prefs.putTtsCloud(true); Speaker.noEngine = false }, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("استعمال نموذج الذكاء الاصطناعي") }
+                Text("٢) أو فعّل الوضع التلقائي: النطق عبر الخادم (يحتاج إنترنت، ويضيفه المشرف باسم tts).", fontSize = 14.sp)
+                Button({ Prefs.putVoiceMode(0); Speaker.noEngine = false }, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("تفعيل الوضع التلقائي") }
             }
         },
         confirmButton = { TextButton({ Speaker.noEngine = false }) { Text("إغلاق") } },

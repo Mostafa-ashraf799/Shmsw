@@ -39,6 +39,7 @@ Deno.serve(async (req) => {
   const log = (row: Record<string, unknown>) => admin.from("usage_logs").insert({ user_id: uid, model_id: m.id, model_slug: m.slug, model_name: m.display_name, latency_ms: Date.now() - started, input_tokens: 0, output_tokens: 0, ...row }).then(({ error }) => { if (error) console.error("usage log failed", error.message); });
   // Google Cloud Speech-to-Text when the model's base URL is speech.googleapis.com; otherwise an OpenAI-compatible /audio/transcriptions server.
   const google = /(^|\.)googleapis\.com$/i.test(new URL(base).hostname);
+  const openrouter = new URL(base).hostname === "openrouter.ai";   // JSON body with input_audio instead of multipart
   const gLang = !lang ? "ar-EG" : lang === "ar" ? "ar-EG" : lang === "en" ? "en-US" : lang;
 
   let res: Response;
@@ -46,6 +47,9 @@ Deno.serve(async (req) => {
     if (google) {
       res = await fetch(`${base}/v1/speech:recognize`, { method: "POST", headers: { "x-goog-api-key": m.api_key, "content-type": "application/json" },
         body: JSON.stringify({ config: { languageCode: gLang, enableAutomaticPunctuation: true }, audio: { content: b64 } }), signal: AbortSignal.timeout(60_000) });
+    } else if (openrouter) {
+      res = await fetch(`${base}/audio/transcriptions`, { method: "POST", headers: { Authorization: `Bearer ${m.api_key}`, "content-type": "application/json" },
+        body: JSON.stringify({ model: m.model_id, input_audio: { data: b64, format: mime.includes("wav") ? "wav" : "m4a" }, ...(lang ? { language: lang } : {}) }), signal: AbortSignal.timeout(60_000) });
     } else {
       const form = new FormData();
       form.append("file", new Blob([bytes], { type: mime }), mime.includes("wav") ? "audio.wav" : "audio.m4a");

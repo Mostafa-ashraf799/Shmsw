@@ -256,7 +256,7 @@ object Tools {
         "notifications" to Settings.ACTION_APP_NOTIFICATION_SETTINGS, "airplane" to Settings.ACTION_AIRPLANE_MODE_SETTINGS, "app" to Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
     )
 
-    val byName: Map<String, ToolDef> = (all + IntegrationTools.defs + ScreenTools.defs).associateBy { it.name }
+    val byName: Map<String, ToolDef> = (all + ExtraTools.defs + IntegrationTools.defs + ScreenTools.defs).associateBy { it.name }
     /** Accepts ```tool, ```json, ```tool_call or an unlabelled fence that holds a JSON object. */
     private val fence = Regex("```[ \\t]*(?:tool_call|tool|json|JSON)?[ \\t]*\\r?\\n?\\s*(\\{.*?\\})\\s*```", RegexOption.DOT_MATCHES_ALL)
     const val MAX_CALLS_PER_REPLY = 3
@@ -292,7 +292,7 @@ object Tools {
 
     fun describe(c: Call) = byName[c.name]?.describe?.invoke(c.args) ?: c.name
 
-    fun promptList(): String = (all + IntegrationTools.defs + ScreenTools.defs).joinToString("\n") { "- ${it.name} ${it.args}: ${it.doc}" + if (it.risk == Risk.SAFE) " [تلقائية]" else "" }
+    fun promptList(): String = (all + ExtraTools.defs + IntegrationTools.defs + ScreenTools.defs).joinToString("\n") { "- ${it.name} ${it.args}: ${it.doc}" + if (it.risk == Risk.SAFE) " [تلقائية]" else "" }
 }
 
 /** User-added snapshot cameras (JPEG over HTTP/HTTPS, optional Basic auth). */

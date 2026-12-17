@@ -9,6 +9,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   buildRequest,
+  enableStreaming,
+  streamDelta,
+  type StreamAcc,
   estimateCost,
   estimateInputTokens,
   estimateOutputTokens,
@@ -117,6 +120,68 @@ Deno.serve(async (req: Request) => {
     }).then(({ error }) => {
       if (error) console.error("usage log failed", error.message);
     });
+
+  const wantStream = body?.stream === true;
+  if (wantStream) {
+    const sr = enableStreaming(model, pr);
+    let sres: Response;
+    try {
+      sres = await fetch(sr.url, { method: "POST", headers: sr.headers, body: JSON.stringify(sr.body), signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS) });
+    } catch (e) {
+      await log({ status: "error", error: `network: ${sanitizeError(e instanceof Error ? e.message : String(e), model.api_key)}` });
+      return fail(502, "provider_unreachable", "تعذّر الوصول إلى مزود النموذج، حاول مرة أخرى");
+    }
+    if (!sres.ok || !sres.body) {
+      const t = await sres.text().catch(() => "");
+      await log({ status: "error", error: sanitizeError(`HTTP ${sres.status}: ${t}`, model.api_key) });
+      return fail(502, "provider_error", "مزود النموذج رجّع خطأ، حاول مرة أخرى", { provider_status: sres.status });
+    }
+    const enc = new TextEncoder();
+    const acc: StreamAcc = { input: null, output: null, finish: null, text: "" };
+    const stream = new ReadableStream({
+      async start(controller) {
+        const send = (o: unknown) => controller.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`));
+        try {
+          const reader = sres.body!.getReader();
+          const dec = new TextDecoder();
+          let buf = "";
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            let nl: number;
+            while ((nl = buf.indexOf("\n")) >= 0) {
+              const line = buf.slice(0, nl).trim();
+              buf = buf.slice(nl + 1);
+              if (!line.startsWith("data:")) continue;
+              const p = line.slice(5).trim();
+              if (!p || p === "[DONE]") continue;
+              let ev: unknown;
+              try { ev = JSON.parse(p); } catch { continue; }
+              const d = streamDelta(model.provider_type, ev, acc);
+              if (d) { acc.text += d; send({ delta: d }); }
+            }
+          }
+          const estimated = acc.input === null || acc.output === null;
+          const inTok = acc.input ?? estimateInputTokens(messages);
+          const outTok = acc.output ?? estimateOutputTokens(acc.text);
+          await log({ status: "ok", input_tokens: inTok, output_tokens: outTok, est_cost: estimateCost(inTok, outTok, Number(m.input_price_per_1m), Number(m.output_price_per_1m)) });
+          const q = prep.quota;
+          send({
+            done: true, model: { slug: m.slug, name: m.display_name }, finish_reason: acc.finish,
+            usage: { input_tokens: inTok, output_tokens: outTok, total_tokens: inTok + outTok, estimated },
+            quota: { ...q, used: { daily_tokens: Number(q.used.daily_tokens) + inTok + outTok, monthly_tokens: Number(q.used.monthly_tokens) + inTok + outTok, daily_requests: Number(q.used.daily_requests) + 1 } },
+          });
+        } catch (e) {
+          await log({ status: "error", error: sanitizeError(`stream: ${e instanceof Error ? e.message : String(e)}`, model.api_key) });
+          send({ error: { code: "provider_error", message: "انقطع الرد من مزود النموذج" } });
+        } finally {
+          controller.close();
+        }
+      },
+    });
+    return new Response(stream, { headers: { ...cors, "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" } });
+  }
 
   let res: Response;
   try {

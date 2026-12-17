@@ -164,8 +164,14 @@ object Speaker {
         appCtx = ctx.applicationContext
         val clean = text.replace(Regex("```.*?```", RegexOption.DOT_MATCHES_ALL), " ").replace(Regex("[*_`#>]"), "").take(1500)
         if (clean.isBlank()) return
-        if (Prefs.ttsCloud || !hasEngine(ctx)) {
-            if (Prefs.ttsCloud) { CloudTts.speak(ctx, clean); return }
+        if (VoiceRoute.ttsCloud(ctx)) { CloudTts.speak(ctx, clean) { speakLocal(ctx, clean) }; return }
+        speakLocal(ctx, clean)
+    }
+
+    /** The phone's own engine: the automatic fallback when the server voice is unavailable. */
+    internal fun speakLocal(ctx: Context, clean: String) {
+        if (!hasEngine(ctx)) {
+            finish()
             if (!warnedNoEngine) { warnedNoEngine = true; noEngine = true }
             return
         }
@@ -222,7 +228,6 @@ class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, 
     var listening by mutableStateOf(false); private set
     private var rec: SpeechRecognizer? = null
     private var errors = 0
-    private var useCloud = false
 
     private val listener = object : RecognitionListener {
         override fun onResults(r: Bundle?) {
@@ -234,7 +239,7 @@ class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, 
             when (code) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> Unit           // silence: just listen again
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> onFail("صلاحية الميكروفون مطلوبة")
-                else -> if (++errors >= 2) { errors = 0; useCloud = true }   // the phone recognizer keeps failing: switch to the server one
+                else -> if (++errors >= 2) { errors = 0; onFail("خدمة التعرّف على الكلام في الهاتف لا تستجيب") }
             }
         }
         override fun onReadyForSpeech(p: Bundle?) {}
@@ -248,13 +253,29 @@ class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, 
 
     fun listen() {
         if (listening) return
-        if (Prefs.sttCloud || useCloud || !SpeechRecognizer.isRecognitionAvailable(ctx)) {
-            listening = true
-            CloudStt.listen(ctx) { r -> listening = false; r.onSuccess { if (it.isNotBlank()) onText(it) }.onFailure { onFail(it.message ?: "تعذّر تحويل الصوت إلى نص") } }
+        listening = true
+        if (VoiceRoute.sttCloud(ctx)) {
+            CloudStt.listen(ctx) { r ->
+                r.onSuccess { listening = false; if (it.isNotBlank()) onText(it) }
+                 .onFailure { e -> listening = false; if (e is ApiException) { VoiceRoute.sttFailed(e); fallback() } else onFail(e.message ?: "تعذّر تحويل الصوت إلى نص") }
+            }
             return
         }
-        val r = rec ?: SpeechRecognizer.createSpeechRecognizer(ctx).also { it.setRecognitionListener(listener); rec = it }
+        fallback()
+    }
+
+    /** Server voice is off or failed: the downloaded local model, then the phone recognizer. */
+    private fun fallback() {
         listening = true
+        if (LocalModels.usable(ctx)) {
+            CloudStt.listenWith(ctx, 12, { LocalModels.transcribe(ctx, it) }) { r ->
+                listening = false
+                r.onSuccess { if (it.isNotBlank()) onText(it) }.onFailure { onFail(it.message ?: "تعذّر تشغيل النموذج المحلي") }
+            }
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { listening = false; onFail("لا توجد خدمة تعرّف على الكلام. نزّل نموذجاً محلياً من الإعدادات › الصوت، أو اكتب رسالتك"); return }
+        val r = rec ?: SpeechRecognizer.createSpeechRecognizer(ctx).also { it.setRecognitionListener(listener); rec = it }
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.sttLang.ifBlank { Locale.getDefault().toLanguageTag() }))
