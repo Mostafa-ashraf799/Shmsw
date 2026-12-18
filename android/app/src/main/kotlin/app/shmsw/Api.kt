@@ -106,7 +106,7 @@ class Api(ctx: Context) {
     suspend fun models(): List<ModelInfo> {
         val a = call("POST", "/rest/v1/rpc/list_available_models", token(), JSONObject()) as JSONArray
         return (0 until a.length()).map { a.getJSONObject(it).let { m -> ModelInfo(m.getString("slug"), m.getString("display_name"), m.getBoolean("is_default")) } }
-            .filter { it.slug != "stt" && it.slug != "tts" }   // service models for speech, not for chat
+            .filter { it.slug != "stt" && it.slug != "stt2" && it.slug != "tts" }   // service models for speech, not for chat
     }
 
     suspend fun linkInfo(): JSONObject = call("POST", "/rest/v1/rpc/my_link_info", token(), JSONObject()) as JSONObject

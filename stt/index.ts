@@ -32,7 +32,9 @@ Deno.serve(async (req) => {
   try { bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch { return fail(400, "bad_request", "صوت غير صالح"); }
   if (bytes.length > MAX_AUDIO_BYTES) return fail(413, "too_large", "التسجيل أطول من الحد");
 
-  const { data: prep, error: pe } = await admin.rpc("gateway_prepare", { p_user_id: uid, p_slug: "stt" });
+  // the primary model is slug "stt"; when it fails at the provider (or is missing), the optional backup "stt2" is tried
+  const attempt = async (slug: string): Promise<Response> => {
+  const { data: prep, error: pe } = await admin.rpc("gateway_prepare", { p_user_id: uid, p_slug: slug });
   if (pe || !prep) { console.error("stt prepare failed", pe?.message); return fail(500, "internal", "حصل خطأ داخلي"); }
   if (!prep.ok) return fail(prep.code === "model_not_found" ? 404 : 429, prep.code === "model_not_found" ? "stt_not_configured" : prep.code, prep.code === "model_not_found" ? "لم يُضبط نموذج تحويل الصوت (الاسم المختصر stt) في لوحة الأدمن" : prep.message);
 
@@ -83,4 +85,9 @@ Deno.serve(async (req) => {
   } catch { await log({ status: "error", error: "unparseable" }); return fail(502, "provider_error", "رد غير مفهوم"); }
   await log({ status: "ok" });
   return json(200, { text: out.slice(0, 2000) });
+  };
+  const r1 = await attempt("stt");
+  if (r1.status !== 502 && r1.status !== 404) return r1;
+  const r2 = await attempt("stt2");
+  return r2.status === 200 ? r2 : r1;
 });

@@ -433,6 +433,7 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
                 HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))
                 NavRow("مسح رمز QR") { vm.go(Screen.QR) }
                 NavRow("الأجهزة المرتبطة (الدخول لـ shmsw code)") { vm.go(Screen.LINKED) }
+                NavRow("المهارات (استدعاؤها بـ /)") { vm.go(Screen.SKILLS) }
                 HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))
                 NavRow("الذاكرة المحلية") { vm.go(Screen.MEMORY) }
                 HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))

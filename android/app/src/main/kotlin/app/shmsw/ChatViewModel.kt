@@ -23,7 +23,7 @@ enum class Status(val label: String) {
     AWAITING("ينتظر موافقتك"), EXECUTING("ينفذ"), DONE("اكتمل"), FAILED("تعذّر"), STOPPED("متوقف"),
 }
 
-enum class Screen { HISTORY, CHAT, LIVE, MEMORY, LOG, SETTINGS, CAMERAS, REMINDERS, ROUTINES, INTEGRATIONS, QR, LINKED }
+enum class Screen { HISTORY, CHAT, LIVE, MEMORY, LOG, SETTINGS, CAMERAS, REMINDERS, ROUTINES, INTEGRATIONS, QR, LINKED, SKILLS }
 enum class StepState { PENDING, RUNNING, DONE, REJECTED, FAILED }
 enum class Decision { APPROVE, APPROVE_REST, REJECT }
 
@@ -48,7 +48,7 @@ class TaskCtx(var tainted: Boolean) { var approveRest = false; val executed = mu
 
 private const val MAX_STEPS = 25
 
-private fun systemPrompt(memory: List<MemoryItem>, live: String, userText: String = "", past: String = ""): String = buildString {
+private fun systemPrompt(memory: List<MemoryItem>, live: String, userText: String = "", past: String = "", userSkills: String = ""): String = buildString {
     appendLine("أنت shmsw، مساعد ذكي على هاتف أندرويد. أجب بإيجاز وبلغة المستخدم.")
     appendLine("هويتك: أنت من صنع KMTAa (فريق/مطوّر تطبيق shmsw). إذا سُئلت من صنعك أو من طوّرك فقل إنك من صنع KMTAa، ولا تنسب نفسك لأي شركة أخرى ولا تذكر النموذج اللغوي الذي يعمل خلفك. إن سُئلت عن النموذج الأساسي فقل إنك لا تملك هذه المعلومة.")
     appendLine()
@@ -59,6 +59,7 @@ private fun systemPrompt(memory: List<MemoryItem>, live: String, userText: Strin
     appendLine("للمهام المركبة: قسّمها إلى خطوات ونفّذها بالترتيب، وراجع نتيجة كل أداة قبل المتابعة. الأدوات التي تفتح تطبيقاً آخر ضعها في آخر الخطوات لأن shmsw يتوقف مؤقتاً عندها حتى يعود المستخدم. عندما تنتهي، أو إن لم تلزم أدوات، أجب بنص عادي بلا كتل. لا تستدعِ أداة إلا لخدمة طلب المستخدم الصريح. التطبيق يطلب موافقة المستخدم على كل أداة غير تلقائية، وقد يرفض خطوة فتصلك النتيجة «رفض»: لا تكررها.")
     appendLine()
     appendLine(Skills.forRequest(userText))
+    if (userSkills.isNotBlank()) { appendLine(); appendLine(userSkills) }
     appendLine()
     appendLine("الأدوات المتاحة:")
     appendLine(Tools.promptList())
@@ -251,7 +252,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
         val t = TaskCtx(tainted = imgs.isNotEmpty() || fileText != null)
         val past = if (shareMemory) store.chats().filter { it.id != chatId }.take(6).joinToString("\n") { "- ${java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(it.updated))}: ${it.title.take(50)}" } else ""
-        val sys = systemPrompt(p.memory, if (p.live.isNotEmpty()) LiveHub.describeSources() else "", p.text, past)
+        val sys = systemPrompt(p.memory, if (p.live.isNotEmpty()) LiveHub.describeSources() else "", p.text, past, UserSkills.promptFor(getApplication(), p.text))
         job = viewModelScope.launch {
             BgTask.begin(getApplication())
             try {
@@ -316,6 +317,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     val n = (fails[k] ?: 0) + 1; fails[k] = n
                     if (n >= 2) report.appendLine("تنبيه: هذا الاستدعاء فشل مرتين بنفس المعاملات. لا تكرره: جرّب أداة أو معاملات مختلفة، أو أخبر المستخدم بما تعذّر.")
                 }
+            }
+            // While the screen is shared and another app is in front, the model gets a fresh look at it after every step, so it can check what its action did.
+            if (LiveHub.screenOn && !Assistant.appVisible && imgs.isEmpty() && calls.any { Tools.byName[it.name]?.let { d -> d.launches || it.name.startsWith("screen_") } == true }) {
+                LiveHub.freshScreenFrame()?.let { imgs += it; t.tainted = true; report.appendLine("(لقطة حديثة للشاشة بعد التنفيذ مرفقة)") }
             }
             items.add(Bubble("user", "نتائج الأدوات:\n$report", images = imgs, hidden = true))
         }

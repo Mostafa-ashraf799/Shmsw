@@ -20,6 +20,8 @@ import androidx.activity.viewModels
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
@@ -225,12 +227,20 @@ class MainActivity : ComponentActivity() {
                 Screen.INTEGRATIONS -> IntegrationsScreen(vm)
                 Screen.QR -> QrScreen(vm)
                 Screen.LINKED -> LinkedScreen(vm)
+                Screen.SKILLS -> SkillsScreen(vm)
             }
         }
         QrShowDialog(vm)
         vm.pending?.let { SendConsent(it) }
+        VoiceBubble(hf.listening, vm.voiceHint) { vm.handsFree = false; hf.stop() }
 
         if (ask == "screen") {
+            var ctl by remember { mutableStateOf(false) }
+            fun startShare(all: Boolean) {
+                ask = null
+                if (ctl) { ScreenControl.enableComponent(ctx); if (ScreenControl.serviceConnected()) vm.armScreenControl() else Needs.ask(ctx, Need.ACCESSIBILITY) }
+                launchProjection(all)
+            }
             AlertDialog(
                 onDismissRequest = { ask = null }, title = { Text("مشاركة الشاشة") },
                 text = {
@@ -240,11 +250,18 @@ class MainActivity : ComponentActivity() {
                         if (Prefs.orbOnShare && !Assistant.canOverlay(ctx)) {
                             OutlinedButton({ ask = null; Needs.ask(ctx, Need.OVERLAY) }, Modifier.fillMaxWidth()) { Text("منح إذن الفقاعة العائمة") }
                         }
+                        Row(Modifier.fillMaxWidth().clickable { ctl = !ctl }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(ctl, { ctl = it })
+                            Column {
+                                Text("اسمح للمساعد بالتحكم بالشاشة", fontWeight = FontWeight.Bold)
+                                Text("يضغط ويكتب ويمرّر وهو يرى الشاشة ويتحقق بعد كل خطوة. كل خطوة تحتاج موافقتك (إلا لو فعّلت الموافقة التلقائية)، ويتوقف بزر الإيقاف. يحتاج تفعيل «خدمة إمكانية الوصول» مرة واحدة.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         TextButton({ ask = null }) { Text("إلغاء") }
                     }
                 },
-                confirmButton = { Button({ ask = null; launchProjection(true) }) { Text("الشاشة كلها") } },
-                dismissButton = { if (Build.VERSION.SDK_INT >= 34) OutlinedButton({ ask = null; launchProjection(false) }) { Text("تطبيق معيّن") } },
+                confirmButton = { Button({ startShare(true) }) { Text("الشاشة كلها") } },
+                dismissButton = { if (Build.VERSION.SDK_INT >= 34) OutlinedButton({ startShare(false) }) { Text("تطبيق معيّن") } },
             )
         }
         ask?.takeIf { it != "screen" }?.let { which ->
@@ -289,6 +306,7 @@ class MainActivity : ComponentActivity() {
                                                 DropdownMenuItem({ Text("محادثة جديدة") }, { menu = false; vm.newChat() })
                                 DropdownMenuItem({ Text("سجل المحادثات") }, { menu = false; vm.go(Screen.HISTORY) })
                                 DropdownMenuItem({ Text("الأجهزة المرتبطة") }, { menu = false; vm.go(Screen.LINKED) })
+                                DropdownMenuItem({ Text("المهارات") }, { menu = false; vm.go(Screen.SKILLS) })
                                 DropdownMenuItem({ Text("الإعدادات") }, { menu = false; vm.go(Screen.SETTINGS) })
                                 DropdownMenuItem({ Text("خروج") }, { menu = false; vm.signOut() })
                             }
@@ -558,6 +576,15 @@ class MainActivity : ComponentActivity() {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("📎 ${a.name} · ${kindLabel(a)}", Modifier.weight(1f), fontSize = 13.sp)
                     TextButton(vm::clearAttachment) { Text("إزالة") }
+                }
+            }
+            val slashQ = UserSkills.slashQuery(vm.draft)
+            if (slashQ != null) {
+                LaunchedEffect(Unit) { UserSkills.load(ctx) }
+                val hits = UserSkills.items.filter { it.name.contains(slashQ) }.take(8)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (hits.isEmpty()) Text(if (UserSkills.items.isEmpty()) "لا توجد مهارات بعد — أضفها من الإعدادات ← المهارات" else "لا توجد مهارة بهذا الاسم", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    hits.forEach { s -> AssistChip({ vm.draft = UserSkills.complete(vm.draft, s.name) }, { Text("/" + s.name) }) }
                 }
             }
             // floating pill: plus | field | mic | send
