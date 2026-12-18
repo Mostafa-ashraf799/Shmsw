@@ -270,6 +270,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- the agent: plan -> tool -> result -> next step, until the model answers in plain text ----------
     private suspend fun agentLoop(t: TaskCtx, sys: String) {
         var steps = 0; var retries = 0
+        var emptyRetries = 0
         val fails = HashMap<String, Int>()
         reloadIntegrations()   // pick up the admin's latest switches before acting
         while (true) {
@@ -286,6 +287,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: ApiException) {
                 if (live >= 0 && live < items.size) { items.removeAt(live); live = -1 }
+                if (e.code == "empty_reply" && emptyRetries++ < 1) continue   // the model thought but wrote nothing: ask once more
                 if (e.code == "stream_failed") api.chat(selected, sys, hist) else throw e   // streaming broke: ask again in one piece
             }
             if (live >= 0 && live < items.size) items.removeAt(live)   // the final bubble below replaces the streaming one

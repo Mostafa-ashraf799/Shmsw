@@ -170,7 +170,7 @@ class Api(ctx: Context) {
                                 val now = System.currentTimeMillis()
                                 if (now - last >= 45) { last = now; val s = sb.toString(); withContext(Dispatchers.Main) { onText(s) } }
                             }
-                            ev.has("error") -> throw ApiException("stream_failed", ev.optJSONObject("error")?.optString("message").orEmpty())
+                            ev.has("error") -> { val er = ev.optJSONObject("error"); throw ApiException(if (er?.optString("code") == "empty_reply") "empty_reply" else "stream_failed", er?.optString("message").orEmpty()) }
                             ev.optBoolean("done") -> final = ev
                         }
                     }

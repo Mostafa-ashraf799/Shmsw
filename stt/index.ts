@@ -1,6 +1,4 @@
-// shmsw-stt — speech-to-text fallback for phones without a system recognizer (e.g. no Google speech service).
-// The app sends a short recording; this calls an OpenAI-compatible /audio/transcriptions endpoint (Whisper on OpenAI, Groq, ...)
-// using the admin-configured model whose slug is "stt". Keys never reach the phone. Audio is not stored; only a usage row (numbers).
+// shmsw-stt — speech-to-text through the admin-configured model whose slug is "stt": Google Gemini (free AI Studio key), Google Cloud, OpenRouter, or any OpenAI-compatible /audio/transcriptions server.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
@@ -8,6 +6,12 @@ const cors = { "access-control-allow-origin": "*", "access-control-allow-headers
 const json = (s: number, b: unknown) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "content-type": "application/json; charset=utf-8" } });
 const fail = (s: number, code: string, message: string) => json(s, { error: { code, message } });
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
+
+// A readable reason for the person who set the model up (the status code is what the provider really said).
+const why = (st: number) => st === 402 ? "رصيد حساب مزود الصوت غير كافٍ (402). أضف رصيداً أو بدّل نموذج stt من لوحة الأدمن"
+  : st === 401 || st === 403 ? `مفتاح مزود الصوت مرفوض (${st})`
+  : st === 404 ? "اسم نموذج تحويل الصوت غير موجود عند المزود (404)"
+  : st === 429 ? "مزود الصوت مشغول أو تجاوزت حدّه (429)" : `مزود تحويل الصوت رجّع خطأ (HTTP ${st})`;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
@@ -37,14 +41,19 @@ Deno.serve(async (req) => {
   if (!/^https:\/\//i.test(base)) return fail(500, "internal", "عنوان المزود غير صالح");
   const started = Date.now();
   const log = (row: Record<string, unknown>) => admin.from("usage_logs").insert({ user_id: uid, model_id: m.id, model_slug: m.slug, model_name: m.display_name, latency_ms: Date.now() - started, input_tokens: 0, output_tokens: 0, ...row }).then(({ error }) => { if (error) console.error("usage log failed", error.message); });
-  // Google Cloud Speech-to-Text when the model's base URL is speech.googleapis.com; otherwise an OpenAI-compatible /audio/transcriptions server.
-  const google = /(^|\.)googleapis\.com$/i.test(new URL(base).hostname);
-  const openrouter = new URL(base).hostname === "openrouter.ai";   // JSON body with input_audio instead of multipart
+  const host = new URL(base).hostname;
+  const gemini = host === "generativelanguage.googleapis.com";           // Gemini generateContent with the audio inline (works with a free AI Studio key)
+  const google = !gemini && /(^|\.)googleapis\.com$/i.test(host);          // Google Cloud Speech-to-Text
+  const openrouter = host === "openrouter.ai";                              // JSON body with input_audio instead of multipart
   const gLang = !lang ? "ar-EG" : lang === "ar" ? "ar-EG" : lang === "en" ? "en-US" : lang;
 
   let res: Response;
   try {
-    if (google) {
+    if (gemini) {
+      const prompt = `Transcribe this audio exactly as spoken${lang === "en" ? " in English" : " (Arabic, Egyptian dialect is common; keep English words as they are)"}. Output only the transcript text, with no comments, no quotes and no translation. If there is no speech, output nothing.`;
+      res = await fetch(`${base}/v1beta/models/${encodeURIComponent(m.model_id)}:generateContent`, { method: "POST", headers: { "x-goog-api-key": m.api_key, "content-type": "application/json" },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inlineData: { mimeType: mime, data: b64 } }] }], generationConfig: { temperature: 0, maxOutputTokens: 1024 } }), signal: AbortSignal.timeout(60_000) });
+    } else if (google) {
       res = await fetch(`${base}/v1/speech:recognize`, { method: "POST", headers: { "x-goog-api-key": m.api_key, "content-type": "application/json" },
         body: JSON.stringify({ config: { languageCode: gLang, enableAutomaticPunctuation: true }, audio: { content: b64 } }), signal: AbortSignal.timeout(60_000) });
     } else if (openrouter) {
@@ -60,11 +69,17 @@ Deno.serve(async (req) => {
     }
   } catch { await log({ status: "error", error: "network" }); return fail(502, "provider_unreachable", "تعذّر الوصول إلى مزود تحويل الصوت"); }
   const text = await res.text();
-  if (!res.ok) { await log({ status: "error", error: `HTTP ${res.status}` }); return fail(502, "provider_error", "مزود تحويل الصوت رجّع خطأ"); }
+  if (!res.ok) {
+    // the provider's own error text (never the audio or the key) goes to the usage log so the admin can see why
+    const detail = text.replace(m.api_key, "[redacted]").replace(/\s+/g, " ").slice(0, 160);
+    await log({ status: "error", error: `HTTP ${res.status}: ${detail}` });
+    return fail(502, "provider_error", why(res.status));
+  }
   let out = "";
   try {
     const j = JSON.parse(text);
-    out = google ? String((j?.results ?? []).map((r: any) => r?.alternatives?.[0]?.transcript ?? "").join(" ")).trim() : String(j?.text ?? "").trim();
+    out = gemini ? String((j?.candidates?.[0]?.content?.parts ?? []).filter((p: any) => typeof p?.text === "string" && !p?.thought).map((p: any) => p.text).join("")).trim()
+      : google ? String((j?.results ?? []).map((r: any) => r?.alternatives?.[0]?.transcript ?? "").join(" ")).trim() : String(j?.text ?? "").trim();
   } catch { await log({ status: "error", error: "unparseable" }); return fail(502, "provider_error", "رد غير مفهوم"); }
   await log({ status: "ok" });
   return json(200, { text: out.slice(0, 2000) });

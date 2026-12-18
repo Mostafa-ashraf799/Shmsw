@@ -25,6 +25,14 @@ import {
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const PROVIDER_TIMEOUT_MS = 100_000;
+/** One retry after a short pause when a (free) provider answers 429/502/503. */
+async function fetchRetry(url: string, init: RequestInit): Promise<Response> {
+  const r = await fetch(url, { ...init, signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS) });
+  if (r.status !== 429 && r.status !== 502 && r.status !== 503) return r;
+  await r.body?.cancel().catch(() => {});
+  await new Promise((ok) => setTimeout(ok, 1500));
+  return await fetch(url, { ...init, signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS) });
+}
 
 const cors = {
   "access-control-allow-origin": "*",
@@ -126,7 +134,7 @@ Deno.serve(async (req: Request) => {
     const sr = enableStreaming(model, pr);
     let sres: Response;
     try {
-      sres = await fetch(sr.url, { method: "POST", headers: sr.headers, body: JSON.stringify(sr.body), signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS) });
+      sres = await fetchRetry(sr.url, { method: "POST", headers: sr.headers, body: JSON.stringify(sr.body) });
     } catch (e) {
       await log({ status: "error", error: `network: ${sanitizeError(e instanceof Error ? e.message : String(e), model.api_key)}` });
       return fail(502, "provider_unreachable", "تعذّر الوصول إلى مزود النموذج، حاول مرة أخرى");
@@ -160,11 +168,17 @@ Deno.serve(async (req: Request) => {
               try { ev = JSON.parse(p); } catch { continue; }
               const d = streamDelta(model.provider_type, ev, acc);
               if (d) { acc.text += d; send({ delta: d }); }
+              else if (acc.think && acc.think % 12 === 1 && !acc.text) { acc.think++; send({ thinking: true }); }
             }
           }
           const estimated = acc.input === null || acc.output === null;
           const inTok = acc.input ?? estimateInputTokens(messages);
           const outTok = acc.output ?? estimateOutputTokens(acc.text);
+          if (!acc.text.trim()) {
+            await log({ status: "error", error: `empty_reply finish=${acc.finish ?? "?"} think=${acc.think ?? 0}`, input_tokens: inTok, output_tokens: outTok });
+            send({ error: { code: "empty_reply", message: acc.finish === "length" ? "النموذج استهلك كل الحد في التفكير ولم يكتب رداً" : "رجّع النموذج رداً فارغاً" } });
+            return;
+          }
           await log({ status: "ok", input_tokens: inTok, output_tokens: outTok, est_cost: estimateCost(inTok, outTok, Number(m.input_price_per_1m), Number(m.output_price_per_1m)) });
           const q = prep.quota;
           send({
@@ -185,12 +199,7 @@ Deno.serve(async (req: Request) => {
 
   let res: Response;
   try {
-    res = await fetch(pr.url, {
-      method: "POST",
-      headers: pr.headers,
-      body: JSON.stringify(pr.body),
-      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
-    });
+    res = await fetchRetry(pr.url, { method: "POST", headers: pr.headers, body: JSON.stringify(pr.body) });
   } catch (e) {
     const msg = sanitizeError(e instanceof Error ? e.message : String(e), model.api_key);
     await log({ status: "error", error: `network: ${msg}` });
@@ -208,6 +217,11 @@ Deno.serve(async (req: Request) => {
   } catch {
     await log({ status: "error", error: "unparseable provider response" });
     return fail(502, "provider_error", "رد غير مفهوم من مزود النموذج");
+  }
+
+  if (!parsed.text.trim()) {
+    await log({ status: "error", error: `empty_reply finish=${parsed.finish_reason ?? "?"}`, input_tokens: parsed.input_tokens ?? 0, output_tokens: parsed.output_tokens ?? 0 });
+    return fail(502, "empty_reply", parsed.finish_reason === "length" ? "النموذج استهلك كل الحد في التفكير ولم يكتب رداً" : "رجّع النموذج رداً فارغاً");
   }
 
   // 5) meter. If the provider sent no usage numbers, estimate so nothing slips through uncounted.

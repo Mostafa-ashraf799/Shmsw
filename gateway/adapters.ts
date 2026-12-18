@@ -118,6 +118,8 @@ export function buildRequest(model: ModelConfig, messages: Message[], opts: Call
       // Current OpenAI models reject max_tokens; most other compatible providers still expect it.
       body[isOpenAI ? "max_completion_tokens" : "max_tokens"] = opts.max_tokens;
       if (opts.temperature !== undefined) body.temperature = opts.temperature;
+      // Reasoning models on OpenRouter can burn the whole output budget on hidden thinking and return nothing: keep it short.
+      if (/^https:\/\/openrouter\.ai(\/|$)/i.test(base)) body.reasoning = { effort: "low" };
       return {
         url: `${base}/chat/completions`,
         headers: { "content-type": "application/json", authorization: `Bearer ${model.api_key}` },
@@ -239,7 +241,7 @@ export function enableStreaming(model: ModelConfig, pr: ProviderRequest): Provid
   return { ...pr, url, body };
 }
 
-export type StreamAcc = { input: number | null; output: number | null; finish: string | null; text: string };
+export type StreamAcc = { input: number | null; output: number | null; finish: string | null; text: string; think?: number };
 
 /** One parsed SSE event from the provider -> the new text it carries (also updates usage and finish reason in [acc]). */
 export function streamDelta(type: ModelConfig["provider_type"], ev: any, acc: StreamAcc): string {
@@ -249,6 +251,8 @@ export function streamDelta(type: ModelConfig["provider_type"], ev: any, acc: St
       if (ch?.finish_reason) acc.finish = ch.finish_reason;
       if (ev?.usage) { acc.input = num(ev.usage.prompt_tokens); acc.output = num(ev.usage.completion_tokens); }
       const d = ch?.delta?.content;
+      const r = ch?.delta?.reasoning ?? ch?.delta?.reasoning_content;
+      if (typeof r === "string" && r) acc.think = (acc.think ?? 0) + 1;
       return typeof d === "string" ? d : "";
     }
     case "anthropic": {

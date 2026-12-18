@@ -3169,8 +3169,9 @@ async function pageModels(view, alive) {
 const VOICE_KINDS = {
   stt: {
     title: 'تحويل الكلام إلى نص (STT)', slug: 'stt', name: 'تحويل الكلام',
-    sub: 'يُستعمل أولاً في الأوامر الصوتية والإملاء. لو لم يُضبط أو تعطّل ينتقل التطبيق تلقائياً للنموذج المحلي ثم محرك الهاتف دون أن يلاحظ المستخدم.',
+    sub: 'يُستعمل أولاً في الأوامر الصوتية والإملاء. لو لم يُضبط أو تعطّل ينتقل التطبيق تلقائياً لمحرك الهاتف دون أن يلاحظ المستخدم.',
     presets: [
+      { id: 'gemini', label: 'Google Gemini (مفتاح مجاني من AI Studio)', base: 'https://generativelanguage.googleapis.com', model: 'gemini-2.5-flash', modelHint: 'مفتاح من aistudio.google.com (فيه خطة مجانية). النموذج يكتب لك الكلام كما سمعه، مثل gemini-2.5-flash.' },
       { id: 'google', label: 'Google Cloud Speech-to-Text', base: 'https://speech.googleapis.com', model: 'default', modelHint: 'يُتجاهل مع جوجل، اتركه default. اللغة تأتي من إعداد المستخدم.' },
       { id: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', model: 'openai/whisper-large-v3', modelHint: 'أي نموذج تحويل كلام من قائمة OpenRouter، مثل openai/whisper-large-v3 أو openai/gpt-4o-transcribe.' },
       { id: 'groq', label: 'Groq (Whisper سريع)', base: 'https://api.groq.com/openai/v1', model: 'whisper-large-v3-turbo', modelHint: '' },

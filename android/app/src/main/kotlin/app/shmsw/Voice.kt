@@ -29,7 +29,7 @@ object CloudStt {
     /** Result is delivered on the main thread. An empty string means nothing was said. */
     fun listen(ctx: Context, maxSeconds: Int = 12, done: (Result<String>) -> Unit) {
         val app = ctx.applicationContext
-        listenWith(ctx, maxSeconds, { pcm -> runBlocking { Api(app).transcribe(Base64.encodeToString(wav(pcm, 16000), Base64.NO_WRAP), Prefs.sttLang) } }, done)
+        listenWith(ctx, maxSeconds, { pcm -> runBlocking { Api(app).transcribe(Base64.encodeToString(wav(pcm, 16000), Base64.NO_WRAP), Prefs.sttLang) } }, done = done)
     }
 
     /** Records one phrase and hands the raw 16 kHz mono PCM to [process] on the worker thread (used by the server and the local model). */
