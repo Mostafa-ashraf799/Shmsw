@@ -33,13 +33,13 @@ object CloudStt {
     }
 
     /** Records one phrase and hands the raw 16 kHz mono PCM to [process] on the worker thread (used by the server and the local model). */
-    fun listenWith(ctx: Context, maxSeconds: Int, process: (ByteArray) -> String, done: (Result<String>) -> Unit) {
+    fun listenWith(ctx: Context, maxSeconds: Int, process: (ByteArray) -> String, onRecorded: (() -> Unit)? = null, done: (Result<String>) -> Unit) {
         val app = ctx.applicationContext
         if (active) return
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { done(Result.failure(IllegalStateException("صلاحية الميكروفون مطلوبة"))); return }
         active = true; cancelled = false
         Thread {
-            val res = runCatching { record(maxSeconds)?.let(process).orEmpty() }
+            val res = runCatching { record(maxSeconds)?.also { if (onRecorded != null) main.post { onRecorded() } }?.let(process).orEmpty() }
             active = false
             main.post { Orb.level = 0f; if (!cancelled) done(res) }
         }.apply { name = "shmsw-cloud-stt"; isDaemon = true }.start()
@@ -95,7 +95,8 @@ object VoiceRoute {
     private fun signedIn(ctx: Context) = Api(ctx).load() != null
     fun sttCloud(ctx: Context) = Prefs.voiceMode == 0 && System.currentTimeMillis() > sttDown && signedIn(ctx)
     fun ttsCloud(ctx: Context) = Prefs.voiceMode == 0 && System.currentTimeMillis() > ttsDown && signedIn(ctx)
-    fun sttFailed(e: Throwable) { sttDown = System.currentTimeMillis() + if (long(e)) 30 * 60_000L else 90_000L }
+    @Volatile var lastStt: String? = null
+    fun sttFailed(e: Throwable) { lastStt = e.message?.take(160); sttDown = System.currentTimeMillis() + if (long(e)) 30 * 60_000L else 90_000L }
     fun ttsFailed(e: Throwable) { ttsDown = System.currentTimeMillis() + if (long(e)) 30 * 60_000L else 90_000L }
 }
 

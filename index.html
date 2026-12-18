@@ -3195,14 +3195,20 @@ async function pageVoice(view, alive) {
   if (!alive()) return;
   if (error) throw error;
   const reload = () => navigate();
-  const cards = ['stt', 'tts'].map((k) => voiceCard(k, (data || []).find((m) => m.slug === k), reload));
+  const last = {};
+  await Promise.all(['stt', 'tts'].map(async (k) => {
+    const { data: r } = await sb.from('usage_logs').select('created_at,status,error').eq('model_slug', k).order('created_at', { ascending: false }).limit(1);
+    last[k] = r && r[0];
+  }));
+  if (!alive()) return;
+  const cards = ['stt', 'tts'].map((k) => voiceCard(k, (data || []).find((m) => m.slug === k), reload, last[k]));
   view.replaceChildren(
     pageHead('الصوت', 'مفاتيح ونماذج الصوت. السحابة هي الخيار الأساسي، والتطبيق يتحول وحده للمكتبات (النموذج المحلي ثم محرك الهاتف) عند أي مشكلة.'),
     h('div', { class: 'notice' }, 'مفاتيح الـ API تُحفظ مشفّرة على الخادم ولا تصل للمتصفح ولا للتطبيق. استهلاك الصوت يظهر في السجل بأرقام فقط.'),
     ...cards);
 }
 
-function voiceCard(kind, model, reload) {
+function voiceCard(kind, model, reload, lastCall) {
   const K = VOICE_KINDS[kind];
   const cur = model ? (K.presets.find((p) => p.base && (model.base_url || '').replace(/\/+$/, '') === p.base) || K.presets[K.presets.length - 1]) : K.presets[0];
   const preset = h('select', { 'aria-label': 'المزوّد' }, K.presets.map((p) => h('option', { value: p.id }, p.label)));
@@ -3229,6 +3235,9 @@ function voiceCard(kind, model, reload) {
   const form = h('form', { class: 'surface surface-pad', style: 'margin-top:14px' },
     h('div', { class: 'sec-head' }, h('h2', null, K.title), status),
     h('p', { class: 'hint' }, K.sub),
+    lastCall && h('div', { class: 'notice ' + (lastCall.status === 'ok' ? '' : 'bad') },
+      `آخر استدعاء (${new Date(lastCall.created_at).toLocaleString('ar-EG')}): `, lastCall.status === 'ok' ? 'نجح ✓' : `فشل: ${lastCall.error || 'غير معروف'}`,
+      lastCall.status !== 'ok' && /HTTP 402/.test(lastCall.error || '') ? ' — المزود يطلب رصيداً. أضف رصيداً في حسابك عنده أو بدّل المزود (مثلاً Groq له طبقة مجانية).' : ''),
     h('div', { class: 'grid2' }, fld('المزوّد', preset), fld('عنوان الـ API', base)),
     h('div', { class: 'grid2' }, fld(kind === 'tts' ? 'اسم الصوت / النموذج' : 'اسم النموذج', mid, modelHint), fld(model ? 'مفتاح الـ API (فارغ = إبقاء الحالي)' : 'مفتاح الـ API', key)),
     h('label', { class: 'check' }, active, 'مفعّل'),

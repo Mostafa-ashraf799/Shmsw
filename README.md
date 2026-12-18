@@ -97,9 +97,14 @@ calendars, RTSP cameras.
 - على الهواتف التي فيها خدمات جوجل يستعمل التطبيق أصلاً «خدمات الكلام من جوجل» عبر واجهات أندرويد، دون حاجة لشيء.
 
 ## Voice chain, streaming, tools, memory (Dec 17)
-- **Voice**: server model first (admin page «الصوت», slugs `stt`/`tts`) → downloaded local Vosk model (Settings › الصوت) → phone recognizer / TTS. A failed engine is skipped for 90 s (30 min if not configured); the user sees nothing. The old Pixel-Ai project only used the browser Web Speech API, whose Android equivalent is the phone engine (the last fallback).
+- **Voice**: server model first (admin page «الصوت», slugs `stt`/`tts`) → phone recognizer (Vosk removed to keep the APK small) / TTS. A failed engine is skipped for 90 s (30 min if not configured); the user sees nothing. The old Pixel-Ai project only used the browser Web Speech API, whose Android equivalent is the phone engine (the last fallback).
 - **Streaming**: `shmsw-gateway` accepts `"stream": true` and answers with SSE (`{"delta"}…{"done"}`); the app shows the text as it arrives and falls back to one-piece replies if the stream breaks. Redeploy `gateway/` after changing it.
 - **Tools**: +23 offline tools in `ToolsExtra.kt` (calculator, percent, unit_convert, world_clock, date_math, hijri_date, calendar_agenda, stopwatch, random_pick, password_gen, hash_text, base64_tool, url_codec, text_stats, uuid_gen, storage/ram/network info, tip_split, loan_calc, bmi, roman_numeral, todo) and `search_history` (asks first).
 - **Memory**: long-term memory sends only relevant items once it grows past 25; recent chat titles are shared with the model and `search_history` looks inside old chats. 
 - **Agent**: 25 steps, plan-first rule for long tasks, repeated-failure guard, old tool results shortened.
 - **Settings** is split into tabs. Notifications permission is requested at first launch.
+
+## الأجهزة المرتبطة / shmsw code login (Dec 18)
+- جدول `link_codes` (رقم تسلسلي 12 رقماً + كلمة سر ربط مخزّنة bcrypt فقط) وRPCs: `my_link_info` و`rotate_link_secret` (للمستخدم المسجّل) و`verify_link` (service_role فقط).
+- Edge function `shmsw-link-login` (verify_jwt=false): يتحقق + حد محاولات، ثم يرجع جلسة. المصدر في `linklogin/index.ts`.
+- التطبيق: شاشة «الأجهزة المرتبطة» (القائمة ⋮ والإعدادات). الموقع shmsw code يدخل بالرقم وكلمة السر فقط، بلا تسجيل حساب.

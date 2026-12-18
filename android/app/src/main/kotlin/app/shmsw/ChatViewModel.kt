@@ -23,7 +23,7 @@ enum class Status(val label: String) {
     AWAITING("ينتظر موافقتك"), EXECUTING("ينفذ"), DONE("اكتمل"), FAILED("تعذّر"), STOPPED("متوقف"),
 }
 
-enum class Screen { HISTORY, CHAT, LIVE, MEMORY, LOG, SETTINGS, CAMERAS, REMINDERS, ROUTINES, INTEGRATIONS, QR }
+enum class Screen { HISTORY, CHAT, LIVE, MEMORY, LOG, SETTINGS, CAMERAS, REMINDERS, ROUTINES, INTEGRATIONS, QR, LINKED }
 enum class StepState { PENDING, RUNNING, DONE, REJECTED, FAILED }
 enum class Decision { APPROVE, APPROVE_REST, REJECT }
 
@@ -50,6 +50,7 @@ private const val MAX_STEPS = 25
 
 private fun systemPrompt(memory: List<MemoryItem>, live: String, userText: String = "", past: String = ""): String = buildString {
     appendLine("أنت shmsw، مساعد ذكي على هاتف أندرويد. أجب بإيجاز وبلغة المستخدم.")
+    appendLine("هويتك: أنت من صنع KMTAa (فريق/مطوّر تطبيق shmsw). إذا سُئلت من صنعك أو من طوّرك فقل إنك من صنع KMTAa، ولا تنسب نفسك لأي شركة أخرى ولا تذكر النموذج اللغوي الذي يعمل خلفك. إن سُئلت عن النموذج الأساسي فقل إنك لا تملك هذه المعلومة.")
     appendLine()
     appendLine("الأدوات: تنفّذ المهام على الهاتف عبر الأدوات التالية فقط. لاستدعاء أداة اكتب كتلة بهذا الشكل بالضبط (حتى ${Tools.MAX_CALLS_PER_REPLY} كتل في الرد الواحد، وتصلك النتائج في رسالة تالية):")
     appendLine("```tool")
@@ -99,6 +100,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var chatList by mutableStateOf<List<ChatRec>>(emptyList()); private set
     var voiceHelp by mutableStateOf(false)
     var draft by mutableStateOf("")
+    var voiceHint by mutableStateOf("")   // what the voice engine is doing now (listening / converting), shown in the message box
     var attachment by mutableStateOf<Attachment?>(null); private set
     var pending by mutableStateOf<PendingSend?>(null); private set
     var screen by mutableStateOf(Screen.CHAT); private set
@@ -229,7 +231,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (a != null || mem.isNotEmpty()) pending = p else doSend(p)   // a live session was consented to when it started
     }
 
-    fun onVoiceText(t: String) { draft = t; send() }
+    fun onVoiceText(t: String) { draft = t; voiceHint = ""; viewModelScope.launch { delay(700); if (draft == t) send() } }   // the words show in the box for a moment, then are sent
     fun confirmSend() { pending?.let { pending = null; doSend(it) } }
     fun cancelSend() { pending = null; store.audit("send_cancelled", "ألغى المستخدم الإرسال") }
 

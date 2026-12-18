@@ -1,5 +1,6 @@
 package app.shmsw
 
+import kotlinx.coroutines.runBlocking
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -224,14 +225,14 @@ object Speaker {
  * Hands-free voice (blueprint §11, without a wake word): it listens only while the user has switched
  * "محادثة صوتية" on and the mic indicator is showing. Not in the background. Audio is not recorded by shmsw.
  */
-class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, private val onFail: (String) -> Unit) {
+class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, private val onFail: (String) -> Unit, private val onPartial: (String) -> Unit = {}, private val onStage: (String) -> Unit = {}) {
     var listening by mutableStateOf(false); private set
     private var rec: SpeechRecognizer? = null
     private var errors = 0
 
     private val listener = object : RecognitionListener {
         override fun onResults(r: Bundle?) {
-            listening = false; errors = 0
+            listening = false; errors = 0; onStage("")
             r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let(onText)
         }
         override fun onError(code: Int) {
@@ -247,40 +248,37 @@ class HandsFree(private val ctx: Context, private val onText: (String) -> Unit, 
         override fun onRmsChanged(v: Float) { Orb.pushLevel((v + 2f) / 12f) }
         override fun onBufferReceived(b: ByteArray?) {}
         override fun onEndOfSpeech() {}
-        override fun onPartialResults(p: Bundle?) {}
+        override fun onPartialResults(p: Bundle?) { p?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let(onPartial) }
         override fun onEvent(t: Int, p: Bundle?) {}
     }
 
     fun listen() {
         if (listening) return
         listening = true
+        onStage("🎤 أسمعك… تكلّم الآن")
         if (VoiceRoute.sttCloud(ctx)) {
-            CloudStt.listen(ctx) { r ->
-                r.onSuccess { listening = false; if (it.isNotBlank()) onText(it) }
-                 .onFailure { e -> listening = false; if (e is ApiException) { VoiceRoute.sttFailed(e); fallback() } else onFail(e.message ?: "تعذّر تحويل الصوت إلى نص") }
+            CloudStt.listenWith(ctx, 12, { pcm -> runBlocking { Api(ctx).transcribe(Base64.encodeToString(CloudStt.wav(pcm, 16000), Base64.NO_WRAP), Prefs.sttLang) } }, { onStage("⏳ جاري تحويل كلامك إلى نص…") }) { r ->
+                listening = false; onStage("")
+                r.onSuccess { if (it.isNotBlank()) onText(it) }
+                 .onFailure { e -> if (e is ApiException) { VoiceRoute.sttFailed(e); fallback() } else onFail(e.message ?: "تعذّر تحويل الصوت إلى نص") }
             }
             return
         }
         fallback()
     }
 
-    /** Server voice is off or failed: the downloaded local model, then the phone recognizer. */
+    /** Server voice is off or failed: the phone recognizer. */
     private fun fallback() {
         listening = true
-        if (LocalModels.usable(ctx)) {
-            CloudStt.listenWith(ctx, 12, { LocalModels.transcribe(ctx, it) }) { r ->
-                listening = false
-                r.onSuccess { if (it.isNotBlank()) onText(it) }.onFailure { onFail(it.message ?: "تعذّر تشغيل النموذج المحلي") }
-            }
-            return
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { listening = false; onFail("لا توجد خدمة تعرّف على الكلام. نزّل نموذجاً محلياً من الإعدادات › الصوت، أو اكتب رسالتك"); return }
+        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { listening = false; onStage("")
+            onFail("تعذّر تحويل الكلام." + (VoiceRoute.lastStt?.let { " سبب تعذّر الخادم: $it." } ?: "") + " الهاتف ليس فيه خدمة تعرّف على الكلام؛ اضبط نموذج الصوت من لوحة الإدارة (صفحة «الصوت») أو اكتب رسالتك"); return }
         val r = rec ?: SpeechRecognizer.createSpeechRecognizer(ctx).also { it.setRecognitionListener(listener); rec = it }
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.sttLang.ifBlank { Locale.getDefault().toLanguageTag() }))
     }
 
-    fun stop() { listening = false; CloudStt.cancel(); rec?.cancel() }
+    fun stop() { listening = false; onStage(""); CloudStt.cancel(); rec?.cancel() }
     fun destroy() { rec?.destroy(); rec = null; listening = false }
 }

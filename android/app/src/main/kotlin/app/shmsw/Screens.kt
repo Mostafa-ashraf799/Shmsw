@@ -346,13 +346,12 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
                 SliderRow("السرعة", Prefs.ttsRate, 0.5f..2f, String.format("%.1f×", Prefs.ttsRate)) { Prefs.putTtsRate(it) }
                 SliderRow("النبرة", Prefs.ttsPitch, 0.5f..2f, String.format("%.1f", Prefs.ttsPitch)) { Prefs.putTtsPitch(it) }
                 Picker("لغة التعرّف على الكلام", listOf("" to "لغة الهاتف", "ar-EG" to "مصري", "ar-SA" to "عربي", "en-US" to "English"), Prefs.sttLang) { Prefs.putSttLang(it) }
-                Picker("مصدر الصوت", listOf("0" to "تلقائي: الخادم ثم النموذج المحلي ثم الهاتف", "1" to "الهاتف والنموذج المحلي فقط"), Prefs.voiceMode.toString()) { Prefs.putVoiceMode(it.toInt()) }
+                Picker("مصدر الصوت", listOf("0" to "تلقائي: الخادم ثم الهاتف", "1" to "الهاتف فقط"), Prefs.voiceMode.toString()) { Prefs.putVoiceMode(it.toInt()) }
                 Hint("في الوضع التلقائي يبدأ الصوت من نماذج الخادم، ولو تعطّلت ينتقل التطبيق فوراً لبديلها دون أي رسالة.")
-                LocalVoiceSettings()
                 val recog = remember { VoiceCheck.recognizer(ctx) }
                 var heard by remember { mutableStateOf("") }
                 val tester = remember { HandsFree(ctx, { heard = "سمعتُ: $it" }, { heard = "⚠ $it" }) }
-                Hint("التعرّف على الكلام: " + when (recog) { "ondevice" -> "✓ على الجهاز"; "system" -> "✓ خدمة النظام"; else -> "✗ لا توجد خدمة في الهاتف" + (if (Prefs.voiceMode == 0 || LocalModels.usable(ctx)) "، لكن الخادم/النموذج المحلي يغطي" else "، فعّل الوضع التلقائي أو نزّل نموذجاً") })
+                Hint("التعرّف على الكلام: " + when (recog) { "ondevice" -> "✓ على الجهاز"; "system" -> "✓ خدمة النظام"; else -> "✗ لا توجد خدمة في الهاتف" + (if (Prefs.voiceMode == 0) "، لكن الخادم يغطي" else "، فعّل الوضع التلقائي") })
                 Hint("النطق: ${engines.size} محرك" + (Speaker.problem?.let { " · ⚠ $it" } ?: ""))
                 Row {
                     TextButton({ Speaker.speak(ctx, "أهلاً، أنا شمسو. هذا صوتي بالإعدادات الحالية.") }) { Text("تجربة الصوت") }
@@ -433,6 +432,7 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
                 NavRow("التكاملات والتحكم بالتطبيقات", "أنت من يربط ويفصل ويسمح") { vm.go(Screen.INTEGRATIONS) }
                 HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))
                 NavRow("مسح رمز QR") { vm.go(Screen.QR) }
+                NavRow("الأجهزة المرتبطة (الدخول لـ shmsw code)") { vm.go(Screen.LINKED) }
                 HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))
                 NavRow("الذاكرة المحلية") { vm.go(Screen.MEMORY) }
                 HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))

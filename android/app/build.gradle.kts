@@ -36,7 +36,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildTypes {
         debug { signingConfig = signingConfigs.getByName("shmsw") }
-        release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("shmsw") }
+        release { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"); signingConfig = signingConfigs.getByName("shmsw") }
     }
 }
 
@@ -58,6 +58,4 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    implementation("net.java.dev.jna:jna:5.13.0@aar")        // runtime of the optional local speech model
-    implementation("com.alphacephei:vosk-android:0.3.47")
 }

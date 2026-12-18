@@ -109,6 +109,8 @@ class Api(ctx: Context) {
             .filter { it.slug != "stt" && it.slug != "tts" }   // service models for speech, not for chat
     }
 
+    suspend fun linkInfo(): JSONObject = call("POST", "/rest/v1/rpc/my_link_info", token(), JSONObject()) as JSONObject
+    suspend fun rotateLink(): JSONObject = call("POST", "/rest/v1/rpc/rotate_link_secret", token(), JSONObject()) as JSONObject
     suspend fun quota(): Quota = parseQuota(call("POST", "/rest/v1/rpc/my_quota", token(), JSONObject()) as JSONObject)
 
     private fun messagesJson(system: String, history: List<Msg>): JSONArray {

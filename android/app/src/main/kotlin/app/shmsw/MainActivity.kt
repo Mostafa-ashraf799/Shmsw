@@ -187,7 +187,7 @@ class MainActivity : ComponentActivity() {
         }
 
         // Hands-free voice loop: listen -> send -> speak -> listen again, only while the switch is on.
-        val hf = remember { HandsFree(ctx, { vm.onVoiceText(it) }, { vm.handsFree = false; vm.error = it }) }
+        val hf = remember { HandsFree(ctx, { vm.onVoiceText(it) }, { vm.handsFree = false; vm.voiceHint = ""; vm.error = it }, onPartial = { vm.draft = it }, onStage = { vm.voiceHint = it }) }
         DisposableEffect(Unit) { onDispose { hf.destroy() } }
         LaunchedEffect(hf.listening) { vm.setListening(hf.listening) }
         LaunchedEffect(vm.handsFree, vm.status, Speaker.speaking, hf.listening, vm.pending) {
@@ -224,6 +224,7 @@ class MainActivity : ComponentActivity() {
                 Screen.ROUTINES -> RoutinesScreen(vm)
                 Screen.INTEGRATIONS -> IntegrationsScreen(vm)
                 Screen.QR -> QrScreen(vm)
+                Screen.LINKED -> LinkedScreen(vm)
             }
         }
         QrShowDialog(vm)
@@ -287,6 +288,7 @@ class MainActivity : ComponentActivity() {
                             DropdownMenu(menu, { menu = false }) {
                                                 DropdownMenuItem({ Text("محادثة جديدة") }, { menu = false; vm.newChat() })
                                 DropdownMenuItem({ Text("سجل المحادثات") }, { menu = false; vm.go(Screen.HISTORY) })
+                                DropdownMenuItem({ Text("الأجهزة المرتبطة") }, { menu = false; vm.go(Screen.LINKED) })
                                 DropdownMenuItem({ Text("الإعدادات") }, { menu = false; vm.go(Screen.SETTINGS) })
                                 DropdownMenuItem({ Text("خروج") }, { menu = false; vm.signOut() })
                             }
@@ -576,17 +578,17 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     TextField(
-                        vm.draft, { vm.draft = it }, Modifier.weight(1f), placeholder = { Text("اكتب رسالة…") }, maxLines = 5,
+                        vm.draft, { vm.draft = it }, Modifier.weight(1f), placeholder = { Text(vm.voiceHint.ifEmpty { "اكتب رسالة…" }) }, maxLines = 5,
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
                         ),
                     )
-                    val dictHf = remember { HandsFree(ctx, { vm.draft = (vm.draft + " " + it).trim(); vm.setListening(false) }, { vm.setListening(false); vm.error = it }) }
+                    val dictHf = remember { HandsFree(ctx, { vm.draft = (vm.draft + " " + it).trim(); vm.setListening(false) }, { vm.setListening(false); vm.voiceHint = ""; vm.error = it }, onStage = { vm.voiceHint = it }) }
                     DisposableEffect(Unit) { onDispose { dictHf.destroy() } }
                     RoundBtn(46.dp, "إملاء بالصوت", MaterialTheme.colorScheme.surfaceVariant) {
                         if (!SpeechOptions.available(ctx)) { vm.voiceHelp = true; return@RoundBtn }
-                        if (VoiceRoute.sttCloud(ctx) || LocalModels.usable(ctx) || !SpeechOptions.systemDictation(ctx)) {
+                        if (VoiceRoute.sttCloud(ctx) || !SpeechOptions.systemDictation(ctx)) {
                             if (Needs.missing(ctx, Need.MIC)) { Needs.ask(ctx, Need.MIC); return@RoundBtn }
                             if (dictHf.listening) { dictHf.stop(); vm.setListening(false) } else { vm.setListening(true); dictHf.listen() }
                             return@RoundBtn
