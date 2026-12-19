@@ -28,7 +28,7 @@ data class Quota(
     val usedRequests: Long, val limitRequests: Long?,
 )
 data class Msg(val role: String, val content: String, val images: List<String> = emptyList())
-data class Reply(val text: String, val modelName: String, val tokens: Long, val quota: Quota?)
+data class Reply(val text: String, val modelName: String, val tokens: Long, val quota: Quota?, val cut: Boolean = false)
 
 private fun b64url(b: ByteArray) = Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
 
@@ -177,7 +177,7 @@ class Api(ctx: Context) {
                 }
                 val f = final ?: throw ApiException("stream_failed", "انقطع الرد")
                 val s = sb.toString(); withContext(Dispatchers.Main) { onText(s) }
-                Reply(s, f.getJSONObject("model").getString("name"), f.getJSONObject("usage").getLong("total_tokens"), f.optJSONObject("quota")?.let(::parseQuota))
+                Reply(s, f.getJSONObject("model").getString("name"), f.getJSONObject("usage").getLong("total_tokens"), f.optJSONObject("quota")?.let(::parseQuota), cut = Regex("length|max_tokens", RegexOption.IGNORE_CASE).containsMatchIn(f.optString("finish_reason")))
             } catch (e: ApiException) { throw e
             } catch (e: java.io.IOException) { throw ApiException("stream_failed", "انقطع الاتصال")
             } finally { hook?.dispose(); c.disconnect() }

@@ -311,6 +311,29 @@ fun SettingsScreen(vm: ChatViewModel) = Page(vm, "الإعدادات") {
                 if (note.isNotBlank()) Text(note, color = cs.error, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
                 var phrases by remember { mutableStateOf(Prefs.wakePhrases) }
                 OutlinedTextField(phrases, { phrases = it; Prefs.putWakePhrases(it) }, Modifier.fillMaxWidth().padding(vertical = 6.dp), label = { Text("عبارات النداء (افصل بفاصلة)") }, shape = RoundedCornerShape(16.dp), maxLines = 3)
+                // offline wake word (sherpa-onnx): the model is downloaded from a link the owner chooses
+                var kwsMsg by remember { mutableStateOf("") }
+                var kwsBusy by remember { mutableStateOf(false) }
+                var kwsHave by remember { mutableStateOf(Kws.ready(ctx)) }
+                Hint("نداء بدون إنترنت: نموذج صغير (بضعة ميغابايت) يُنزَّل من رابط تحدده، فيسمع الهاتف الكلمة محلياً ولا يرسل أي صوت حتى تقولها. العبارات اللاتينية فقط (مثل hi shmsw) تُستخدم هنا.")
+                var kurl by remember { mutableStateOf(Prefs.kwsUrl) }
+                OutlinedTextField(kurl, { kurl = it; Prefs.putKwsUrl(it) }, Modifier.fillMaxWidth().padding(vertical = 6.dp), label = { Text("رابط النموذج (ملف tar.bz2 أو zip أو مجلد https)") }, placeholder = { Text(Kws.defaultUrl(), fontSize = 11.sp) }, shape = RoundedCornerShape(16.dp), maxLines = 2)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button({
+                        kwsBusy = true; kwsMsg = "جاري التنزيل…"
+                        val u = Prefs.kwsUrl.ifBlank { Kws.defaultUrl() }
+                        Thread {
+                            val r = Kws.download(ctx.applicationContext, u) { p -> android.os.Handler(android.os.Looper.getMainLooper()).post { kwsMsg = if (p < 0) "جاري التنزيل…" else "جاري التنزيل $p%" } }
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                kwsBusy = false; kwsHave = Kws.ready(ctx)
+                                kwsMsg = r.fold({ "✓ تم. الحجم ${Kws.sizeMb(ctx)}MB. أعد تشغيل النداء ليبدأ به." }, { "⚠ " + (it.message ?: "فشل التنزيل") })
+                            }
+                        }.start()
+                    }, enabled = !kwsBusy) { Text(if (kwsHave) "إعادة التنزيل" else "تنزيل النموذج") }
+                    if (kwsHave) TextButton({ Kws.delete(ctx); kwsHave = false; kwsMsg = "حُذف النموذج" }, enabled = !kwsBusy) { Text("حذف") }
+                }
+                if (kwsMsg.isNotBlank()) Text(kwsMsg, fontSize = 13.sp, color = if (kwsMsg.startsWith("⚠")) cs.error else cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
+                Hint(if (kwsHave) "النموذج جاهز: النداء يعمل محلياً." else "بدون النموذج يستخدم النداء خدمة التعرّف في الهاتف أو نموذج stt.")
                 SwitchRow("تنفيذ الأوامر الصوتية داخل التطبيق", "مغلق = رد سريع في الشعار العائم بلا أدوات.", Prefs.voiceInApp, Prefs::putVoiceInApp)
                 Hint("قد يتوقف الاستماع بعد إعادة تشغيل الهاتف في أندرويد 14 أو أحدث: افتح الإعدادات وفعّله من جديد. ويتوقف مؤقتاً أثناء فتح التطبيق.")
                 Spacer(Modifier.height(8.dp))

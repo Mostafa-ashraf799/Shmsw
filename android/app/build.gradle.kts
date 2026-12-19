@@ -14,6 +14,7 @@ android {
         // Every CI build gets a higher number, so a new build can always update an older one.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
         versionName = "0.1.0"
+        ndk { abiFilters += "arm64-v8a" }   // the wake-word library ships for 64-bit ARM phones only (keeps the APK small)
         // Public values only (the publishable key is designed to ship inside apps).
         buildConfigField("String", "SUPABASE_URL", "\"https://ccshmpaejvwpsthbvsww.supabase.co\"")
         buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_lv1axXN_n4UIWP4cxelwXA_NCo3tBbu\"")
@@ -52,6 +53,7 @@ dependencies {
     implementation("androidx.browser:browser:1.8.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("org.apache.commons:commons-compress:1.27.1")   // unpack the wake-word model (.tar.bz2) straight from its official GitHub release
     val camerax = "1.4.0"
     implementation("androidx.camera:camera-core:$camerax")
     implementation("androidx.camera:camera-camera2:$camerax")

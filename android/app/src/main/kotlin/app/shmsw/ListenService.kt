@@ -20,6 +20,8 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.core.app.NotificationCompat
+import android.util.Base64
+import kotlinx.coroutines.runBlocking
 import java.text.Normalizer
 import java.util.Locale
 
@@ -85,7 +87,11 @@ class ListenService : Service() {
         // stand down while the app is open (it uses the mic itself) or while the assistant is talking (so it doesn't hear itself)
         if (Assistant.appVisible || Speaker.speaking) { loop(900); return }
         rec?.destroy(); rec = null
-        val r = newRecognizer() ?: run { Orb.mode = OrbMode.IDLE; loop(5000); return }
+        if (!commandMode && Kws.ready(this) && !kwsFailed) { kwsListen(); return }
+        val r = newRecognizer() ?: run {
+            if (VoiceRoute.sttCloud(this)) { cloudListen(); return }   // no speech service on the phone: listen locally for voice, send only what is said to the server model
+            Orb.mode = OrbMode.IDLE; loop(5000); return
+        }
         rec = r
         r.setRecognitionListener(object : RecognitionListener {
             override fun onRmsChanged(v: Float) { if (commandMode) Orb.pushLevel((v + 2f) / 12f) else Orb.pushLevel(((v + 2f) / 12f) * 0.25f) }
@@ -108,6 +114,48 @@ class ListenService : Service() {
             override fun onEvent(t: Int, p: Bundle?) {}
         })
         runCatching { r.startListening(intent(partial = !commandMode)) }.onFailure { loop(1500) }
+    }
+
+    /** Offline keyword spotting: the mic is read here, locally; nothing is sent anywhere until the keyword is heard. */
+    @Volatile private var kwsFailed = false
+    @Volatile private var kwsRunning = false
+    private fun kwsListen() {
+        if (kwsRunning) return
+        kwsRunning = true; Orb.mode = OrbMode.IDLE
+        Thread {
+            val heard = Kws.listen(this, stop = { stopped || commandMode || Assistant.appVisible || Speaker.speaking }, onLevel = { Orb.pushLevel((it * 6f).coerceIn(0f, 1f) * 0.25f) })
+            kwsRunning = false
+            main.post {
+                if (stopped) return@post
+                if (heard) {
+                    ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60).startTone(ToneGenerator.TONE_PROP_ACK, 120)
+                    beginCommand()
+                } else {
+                    // stopped on purpose (app opened, assistant talking) or the model could not run: after repeated failures fall back to the other engines
+                    if (!(Assistant.appVisible || Speaker.speaking || commandMode)) { if (++kwsErrors >= 3) kwsFailed = true }
+                    if (!commandMode) loop(700)
+                }
+            }
+        }.apply { name = "shmsw-kws"; isDaemon = true }.start()
+    }
+    private var kwsErrors = 0
+
+    /** One round without a phone recogniser: the mic is read locally (nothing leaves the phone while it is quiet); speech is sent to the admin's STT model. */
+    private fun cloudListen() {
+        if (CloudStt.active) { loop(500); return }
+        val app = applicationContext
+        CloudStt.listenWith(this, if (commandMode) 10 else 8, { pcm -> runBlocking { Api(app).transcribe(Base64.encodeToString(CloudStt.wav(pcm, 16000), Base64.NO_WRAP), Prefs.sttLang) } }) { res ->
+            if (stopped) return@listenWith
+            res.onSuccess { t ->
+                errors = 0
+                if (commandMode) { if (t.isNotBlank()) finishCommand(t) else if (System.currentTimeMillis() < commandDeadline) loop(100) else endCommand() }
+                else if (t.isBlank() || !checkWake(t, final = true)) { if (woke) { woke = false; Orb.mode = OrbMode.IDLE }; loop(100) }
+            }.onFailure { e ->
+                if (e is ApiException) VoiceRoute.sttFailed(e)
+                errors++
+                if (commandMode) endCommand() else loop((1000L * errors).coerceAtMost(8000L))
+            }
+        }
     }
 
     // ---- wake phrase -----------------------------------------------------------------------------------------

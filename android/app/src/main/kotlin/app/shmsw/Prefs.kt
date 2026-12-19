@@ -30,6 +30,7 @@ object Prefs {
     var ttsPitch by mutableStateOf(1f); private set
     var sttLang by mutableStateOf(""); private set              // "" = phone language
     var wakePhrases by mutableStateOf("hi shmsw, hey shmsw, هاي شمسو, يا شمسو"); private set
+    var kwsUrl by mutableStateOf(""); private set                // where the offline wake-word model is downloaded from ("" = the default)
     var voiceInApp by mutableStateOf(true); private set         // wake-word commands run in the app (full tools) instead of a quick answer
     var voiceMode by mutableStateOf(0); private set             // 0 automatic: server voice first, then the phone; 1 phone only
     var voiceAsked by mutableStateOf(true); private set         // the first-run voice set-up prompt was already shown
@@ -57,6 +58,7 @@ object Prefs {
         replyLength = p.getString("reply_length", "normal") ?: "normal"; callName = p.getString("call_name", "") ?: ""; persona = p.getString("persona", "") ?: ""
         ttsEngine = p.getString("tts_engine", "") ?: ""; ttsRate = p.getFloat("tts_rate", 1f); ttsPitch = p.getFloat("tts_pitch", 1f)
         sttLang = p.getString("stt_lang", "") ?: ""; wakePhrases = p.getString("wake_phrases", wakePhrases) ?: wakePhrases
+        kwsUrl = p.getString("kws_url", "") ?: ""
         voiceInApp = p.getBoolean("voice_in_app", true); voiceMode = p.getInt("voice_mode", 0); voiceAsked = p.getBoolean("voice_asked", false); approveMode = p.getInt("approve_mode", 0); wakeOn = p.getBoolean("wake_on", false)
         orbSize = p.getInt("orb_size", 64); orbOpacity = p.getFloat("orb_opacity", 1f); orbAlways = p.getBoolean("orb_always", false)
         orbOnShare = p.getBoolean("orb_on_share", true); orbX = p.getInt("orb_x", -1); orbY = p.getInt("orb_y", -1)
@@ -82,6 +84,7 @@ object Prefs {
     fun putApproveMode(v: Int) { approveMode = v.coerceIn(0, 2); put { putInt("approve_mode", approveMode) } }
     fun putVoiceMode(v: Int) { voiceMode = v.coerceIn(0, 1); put { putInt("voice_mode", voiceMode) } }
     fun putVoiceAsked() { voiceAsked = true; put { putBoolean("voice_asked", true) } }
+    fun putKwsUrl(v: String) { kwsUrl = v.trim().take(300); put { putString("kws_url", kwsUrl) } }
     fun putWakeOn(v: Boolean) { wakeOn = v; put { putBoolean("wake_on", v) } }
     fun putOrbSize(v: Int) { orbSize = v.coerceIn(44, 120); put { putInt("orb_size", orbSize) } }
     fun putOrbOpacity(v: Float) { orbOpacity = v.coerceIn(0.35f, 1f); put { putFloat("orb_opacity", orbOpacity) } }

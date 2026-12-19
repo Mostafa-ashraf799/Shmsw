@@ -46,7 +46,7 @@ class PendingSend(val text: String, val attachment: Attachment?, val memory: Lis
 /** One task = one user request and every tool step it triggers. */
 class TaskCtx(var tainted: Boolean) { var approveRest = false; val executed = mutableListOf<Call>() }
 
-private const val MAX_STEPS = 25
+private const val MAX_STEPS = 40
 
 private fun systemPrompt(memory: List<MemoryItem>, live: String, userText: String = "", past: String = "", userSkills: String = ""): String = buildString {
     appendLine("أنت shmsw، مساعد ذكي على هاتف أندرويد. أجب بإيجاز وبلغة المستخدم.")
@@ -271,7 +271,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- the agent: plan -> tool -> result -> next step, until the model answers in plain text ----------
     private suspend fun agentLoop(t: TaskCtx, sys: String) {
         var steps = 0; var retries = 0
-        var emptyRetries = 0
+        var emptyRetries = 0; var cuts = 0
         val fails = HashMap<String, Int>()
         reloadIntegrations()   // pick up the admin's latest switches before acting
         while (true) {
@@ -296,6 +296,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val (clean, calls) = Tools.parse(r.text)
             // Keep the raw reply (with its tool block) in the history so the model sees what it asked for.
             items.add(Bubble("assistant", clean.ifEmpty { if (calls.isEmpty()) "(رد فارغ)" else "" }, hidden = clean.isEmpty() && calls.isNotEmpty(), model = r.text))
+            if (r.cut && cuts++ < 4) {   // cut off by the token limit: continue instead of stopping mid-work
+                items.add(Bubble("user", "نتائج الأدوات:\nانقطع ردك قبل أن يكتمل. أكمل من حيث توقفت دون تكرار، وإن كانت كتلة أداة ناقصة فأعد إرسالها كاملة وأقصر.", hidden = true))
+                continue
+            }
             if (calls.isEmpty()) {
                 val bad = Tools.problems(r.text)
                 if (bad.isNotEmpty() && ++retries <= 2) {
